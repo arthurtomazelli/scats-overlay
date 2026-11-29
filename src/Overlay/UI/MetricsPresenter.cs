@@ -19,6 +19,8 @@ public sealed class RowData
     public double[]? Spark { get; init; }
     public int SparkCapacity { get; init; }
     public bool SparkHot { get; init; }
+    /// <summary>A thin line between groups of rows instead of a metric.</summary>
+    public bool IsDivider { get; init; }
 
     public static RowData Hidden(string id) => new() { Id = id, Visible = false };
 }
@@ -30,11 +32,17 @@ public sealed class MetricsPresenter
 
     private readonly Dictionary<string, History> _history = new();
 
-    public IReadOnlyList<RowData> Build(Snapshot s, IEnumerable<string> metrics, WidgetConfig cfg)
+    public IReadOnlyList<RowData> Build(
+        Snapshot s, IEnumerable<string> metrics, WidgetConfig cfg, IReadOnlyList<ExternalRow> external)
     {
         var rows = new List<RowData>();
         foreach (var id in metrics)
         {
+            if (id == "external")
+            {
+                rows.AddRange(external.Select(e => External(e, cfg)));
+                continue;
+            }
             rows.Add(id switch
             {
                 "cpu" => Cpu(s.Cpu, cfg),
@@ -45,10 +53,40 @@ public sealed class MetricsPresenter
                 "net" => Net(s.Net, cfg),
                 "fans" => Fans(s.Fans),
                 "uptime" => new RowData { Id = id, Label = "up", Secondary = [new(Fmt.Uptime(s.Uptime))] },
+                "divider" => new RowData { Id = id, IsDivider = true },
                 _ => RowData.Hidden(id),
             });
         }
+        HideLooseDividers(rows);
         return rows;
+    }
+
+    /// <summary>A divider only shows with something visible both above and below it.</summary>
+    private static void HideLooseDividers(List<RowData> rows)
+    {
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (!rows[i].IsDivider) continue;
+            bool above = rows.Take(i).Any(r => r.Visible && !r.IsDivider);
+            bool below = rows.Skip(i + 1).Any(r => r.Visible && !r.IsDivider);
+            if (!above || !below) rows[i] = RowData.Hidden(rows[i].Id);
+        }
+    }
+
+    private RowData External(ExternalRow e, WidgetConfig cfg)
+    {
+        var id = "external:" + e.Id;
+        bool hot = e.Value?.Hot == true;
+        var history = Track(id, e.Spark, cfg);
+        double max = e.SparkMax is double m && m > 0 ? m : Math.Max(1, history?.Max() ?? 1);
+        return new RowData
+        {
+            Id = id, SparkHot = hot,
+            Label = cfg.External.Labels?.GetValueOrDefault(e.Id) is { Length: > 0 } name ? name : e.Label,
+            Primary = e.Value is { } v ? new(v.Text, v.Hot) : null,
+            Secondary = e.Details.Select(d => new Part(d.Text, d.Hot)).ToList(),
+            Spark = history?.ToArray(x => Math.Clamp(x / max, 0, 1)), SparkCapacity = history?.Capacity ?? 0,
+        };
     }
 
     private RowData Cpu(CpuData? c, WidgetConfig cfg)

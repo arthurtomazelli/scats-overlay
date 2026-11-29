@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Overlay.Config;
+using Overlay.Sensors;
 
 namespace Overlay.UI;
 
@@ -18,6 +19,7 @@ public sealed class SettingsWindow : Window
     [
         ("cpu", "CPU"), ("gpu", "GPU"), ("ram", "Memory"), ("disk", "Disk activity"),
         ("drives", "Free space"), ("net", "Network"), ("fans", "Fans"), ("uptime", "Uptime"),
+        ("divider", "Divider line"), ("external", "External rows"),
     ];
 
     private static readonly string[] MonitorChoices = ["primary", "all"];
@@ -27,12 +29,14 @@ public sealed class SettingsWindow : Window
 
     private readonly ConfigStore _store;
     private readonly Action _openJson;
+    private readonly Func<IReadOnlyList<ExternalRow>> _externalRows;
     private readonly DispatcherTimer _save;
     private WidgetConfig _cfg;
     private int _tab;
 
-    public SettingsWindow(ConfigStore store, Action openJson)
+    public SettingsWindow(ConfigStore store, Action openJson, Func<IReadOnlyList<ExternalRow>> externalRows)
     {
+        _externalRows = externalRows;
         _store = store;
         _openJson = openJson;
         _cfg = store.CloneCurrent();
@@ -188,6 +192,30 @@ public sealed class SettingsWindow : Window
             Changed();
         }
         Fill();
+
+        p.Children.Add(Header("External rows"));
+        var url = new TextBox { Text = _cfg.External.Url };
+        url.TextChanged += (_, _) => { _cfg.External.Url = url.Text.Trim(); Changed(); };
+        p.Children.Add(Row("Local address", url));
+        p.Children.Add(Hint("JSON from a program on this PC (http://127.0.0.1:...). Tick \"External rows\" above to show it."));
+
+        // One name box per row the program is sending right now, plus any already renamed.
+        var labels = _cfg.External.Labels ??= [];
+        var current = _externalRows().ToDictionary(r => r.Id, r => r.Label);
+        var ids = current.Keys.Union(labels.Keys).ToList();
+        if (ids.Count > 0)
+            p.Children.Add(Hint("Row names (empty = the program's own). Reopen settings to list new rows."));
+        foreach (var id in ids)
+        {
+            var box = new TextBox { Text = labels.GetValueOrDefault(id, ""), ToolTip = id };
+            box.TextChanged += (_, _) =>
+            {
+                var name = box.Text.Trim();
+                if (name.Length > 0) labels[id] = name; else labels.Remove(id);
+                Changed();
+            };
+            p.Children.Add(Row(current.GetValueOrDefault(id, id), box));
+        }
 
         var t = _cfg.Thresholds;
         p.Children.Add(Header("Highlight in the accent color at"));
