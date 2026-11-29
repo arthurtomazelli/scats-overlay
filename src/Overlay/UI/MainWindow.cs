@@ -4,6 +4,7 @@ using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using Overlay.Config;
 using Overlay.Interop;
 using Overlay.Modes;
@@ -223,6 +224,9 @@ public sealed class MainWindow : Window
         private readonly Sparkline? _spark;
 
         private readonly Border? _line;
+        private readonly TreeBranch _branch;
+        private readonly Thickness _labelMargin;
+        private readonly double _indent;
 
         public RowView(Grid grid, int row, Theme t, WidgetConfig cfg, bool divider)
         {
@@ -251,6 +255,14 @@ public sealed class MainWindow : Window
                 FontSize = t.SmallSize, FontWeight = t.SmallWeight, Foreground = t.Secondary,
                 Margin = new Thickness(0, 0, 0, gap.Bottom),
             });
+            // Spans the whole row height, gap included, so consecutive branches join up.
+            _labelMargin = _label.Margin;
+            _indent = Math.Round(t.PrimarySize * 1.1);
+            _branch = Cell(grid, row, 0, new TreeBranch(t.Separator, _labelMargin.Bottom + t.LabelSize * 0.62)
+            {
+                Width = _indent, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
+            });
+            _branch.VerticalAlignment = VerticalAlignment.Stretch;
             if (divider)
             {
                 _line = Cell(grid, row, 0, new Border
@@ -269,6 +281,15 @@ public sealed class MainWindow : Window
             if (!d.Visible) return;
 
             _label.Text = d.Label;
+            // A long name from another program must not push every value to the right:
+            // with no number or graph beside it, it can use those columns too.
+            bool wide = d.Id.StartsWith("external:") && d.Primary is null && d.Spark is null;
+            Grid.SetColumnSpan(_label, wide ? 3 : 1);
+            _label.Margin = d.IsChild
+                ? new Thickness(_indent, _labelMargin.Top, _labelMargin.Right, _labelMargin.Bottom)
+                : _labelMargin;
+            _branch.Visibility = d.IsChild ? Visibility.Visible : Visibility.Collapsed;
+            _branch.Last = d.IsLastChild;
             _primary.Text = d.Primary?.Text ?? "";
             _primary.Foreground = d.Primary?.Hot == true ? t.Accent : t.Primary;
 
@@ -276,8 +297,7 @@ public sealed class MainWindow : Window
             for (int i = 0; i < d.Secondary.Count; i++)
             {
                 if (i > 0) _secondary.Inlines.Add(new Run("  ·  ") { Foreground = t.Separator });
-                var p = d.Secondary[i];
-                _secondary.Inlines.Add(p.Hot ? new Run(p.Text) { Foreground = t.Accent } : new Run(p.Text));
+                AddPart(d.Secondary[i], t);
             }
 
             if (_spark is not null)
@@ -294,12 +314,33 @@ public sealed class MainWindow : Window
             }
         }
 
+        /// <summary>Adds one detail; a "⚡" in it is drawn as <see cref="Bolt"/>.</summary>
+        private void AddPart(Part p, Theme t)
+        {
+            var pieces = p.Text.Split('⚡');
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                if (i > 0) _secondary.Inlines.Add(Bolt(p.Hot ? t.Accent : t.Secondary, t.SmallSize));
+                if (pieces[i].Length == 0) continue;
+                _secondary.Inlines.Add(p.Hot ? new Run(pieces[i]) { Foreground = t.Accent } : new Run(pieces[i]));
+            }
+        }
+
+        /// <summary>A filled lightning bolt, a bit taller than the digits; the font's own glyph is an oversized emoji outline.</summary>
+        private static InlineUIContainer Bolt(Brush brush, double fontSize) => new(new Path
+        {
+            Data = Geometry.Parse("M 5.5,0 L 0,9 L 3.8,9 L 2.5,16 L 9,6.2 L 5,6.2 L 7.5,0 Z"),
+            Fill = brush, Stretch = Stretch.Uniform, Height = Math.Round(fontSize * 0.94, 1),
+            RenderTransform = new TranslateTransform(0, fontSize * 0.19), // sits level with the digits
+        });
+
         private void SetVisible(bool visible)
         {
             var v = visible ? Visibility.Visible : Visibility.Collapsed;
             _label.Visibility = _primary.Visibility = _secondary.Visibility = v;
             if (_spark is not null) _spark.Visibility = v;
             if (_line is not null) _line.Visibility = v;
+            if (!visible) _branch.Visibility = v;
         }
 
         private static T Cell<T>(Grid grid, int row, int col, T element) where T : FrameworkElement

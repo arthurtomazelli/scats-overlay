@@ -21,6 +21,9 @@ public sealed class RowData
     public bool SparkHot { get; init; }
     /// <summary>A thin line between groups of rows instead of a metric.</summary>
     public bool IsDivider { get; init; }
+    /// <summary>Drawn as a branch of the row above.</summary>
+    public bool IsChild { get; init; }
+    public bool IsLastChild { get; set; }
 
     public static RowData Hidden(string id) => new() { Id = id, Visible = false };
 }
@@ -58,6 +61,8 @@ public sealed class MetricsPresenter
             });
         }
         HideLooseDividers(rows);
+        for (int i = 0; i < rows.Count; i++)
+            rows[i].IsLastChild = rows[i].IsChild && (i + 1 == rows.Count || !rows[i + 1].IsChild);
         return rows;
     }
 
@@ -81,7 +86,7 @@ public sealed class MetricsPresenter
         double max = e.SparkMax is double m && m > 0 ? m : Math.Max(1, history?.Max() ?? 1);
         return new RowData
         {
-            Id = id, SparkHot = hot,
+            Id = id, SparkHot = hot, IsChild = e.Child,
             Label = cfg.External.Labels?.GetValueOrDefault(e.Id) is { Length: > 0 } name ? name : e.Label,
             Primary = e.Value is { } v ? new(v.Text, v.Hot) : null,
             Secondary = e.Details.Select(d => new Part(d.Text, d.Hot)).ToList(),

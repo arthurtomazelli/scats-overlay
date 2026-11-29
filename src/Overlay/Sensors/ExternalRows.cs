@@ -12,7 +12,8 @@ public sealed record ExternalPart(string Text, bool Hot);
 /// scaled by <see cref="SparkMax"/> or, without one, by the recent peak.
 /// </summary>
 public sealed record ExternalRow(
-    string Id, string Label, ExternalPart? Value, IReadOnlyList<ExternalPart> Details, double? Spark, double? SparkMax);
+    string Id, string Label, ExternalPart? Value, IReadOnlyList<ExternalPart> Details, double? Spark, double? SparkMax,
+    bool Child);
 
 /// <summary>
 /// Polls a JSON endpoint on this machine for extra rows. Only loopback http addresses are
@@ -89,7 +90,7 @@ public sealed class ExternalRowsSource : IDisposable
             var value = Text(item, "value");
             rows.Add(new ExternalRow(
                 id, Text(item, "label"), value.Length > 0 ? new(value, Flag(item, "hot")) : null,
-                details, Number(item, "spark"), Number(item, "sparkMax")));
+                details, Number(item, "spark"), Number(item, "sparkMax"), Flag(item, "child")));
         }
         return rows;
     }
