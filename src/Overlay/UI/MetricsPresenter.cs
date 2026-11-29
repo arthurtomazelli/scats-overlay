@@ -103,6 +103,18 @@ public sealed class MetricsPresenter
             var groups = run.GroupBy(e => GroupOf(e, cfg) ?? "", StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
+
+            // A single group would be a lopsided tree: list its rows directly as "group-name".
+            if (groups.Count == 1)
+            {
+                for (int c = 0; c < run.Count; c++)
+                {
+                    var row = External(run[c], cfg, groups[0].Key);
+                    rows.Add(Branch(row, 1, c == run.Count - 1));
+                }
+                continue;
+            }
+
             for (int g = 0; g < groups.Count; g++)
             {
                 bool lastGroup = g == groups.Count - 1;
@@ -131,7 +143,7 @@ public sealed class MetricsPresenter
         return row;
     }
 
-    private RowData External(ExternalRow e, WidgetConfig cfg)
+    private RowData External(ExternalRow e, WidgetConfig cfg, string? prefix = null)
     {
         var id = "external:" + e.Id;
         bool hot = e.Value?.Hot == true;
@@ -140,7 +152,8 @@ public sealed class MetricsPresenter
         return new RowData
         {
             Id = id, SparkHot = hot,
-            Label = cfg.External.Labels?.GetValueOrDefault(e.Id) is { Length: > 0 } name ? name : e.Label,
+            Label = (prefix is null ? "" : prefix + "-")
+                    + (cfg.External.Labels?.GetValueOrDefault(e.Id) is { Length: > 0 } name ? name : e.Label),
             Primary = e.Value is { } v ? new(v.Text, v.Hot) : null,
             Secondary = e.Details.Select(d => new Part(d.Text, d.Hot)).ToList(),
             Spark = history?.ToArray(x => Math.Clamp(x / max, 0, 1)), SparkCapacity = history?.Capacity ?? 0,
