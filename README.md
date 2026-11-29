@@ -101,6 +101,34 @@ The task points at the Release build in this repo. Pass `-ExePath` to point it s
 | `cat.kitten.enabled`, `cat.kitten.scale` | The kitten, and its size (0.5 by default) |
 | `cat.kitten.jumpEverySeconds` | How often it leaps over the big cat: random within `[min, max]` |
 
+## External rows
+
+Another program on the same PC can add rows to the widget. Add `"external"` to `metrics` where the
+rows should go (and optionally `"divider"` for a thin line between groups), then point
+`external.url` at it:
+
+```json
+"metrics": ["cpu", "gpu", "ram", "uptime", "divider", "net", "external"],
+"external": { "url": "http://127.0.0.1:8000/rows", "intervalSeconds": 2 }
+```
+
+The endpoint returns:
+
+```json
+{ "rows": [
+  { "id": "queue", "label": "queue", "value": "12", "hot": false,
+    "details": [ { "text": "jobs" }, { "text": "2 failed", "hot": true } ],
+    "spark": 12, "sparkMax": 100 }
+] }
+```
+
+Only `id` is required. `spark` feeds the history graph; without `sparkMax` it scales to the recent
+peak. Only loopback `http` addresses are accepted, replies are limited to 16 KB and 16 rows, and the
+rows hide when the program isn't answering. It's off by default.
+
+Rows can be renamed in the settings window (Stats tab), or by row id in `external.labels`:
+`"labels": { "queue": "jobs" }`.
+
 ## Project layout
 
 ```

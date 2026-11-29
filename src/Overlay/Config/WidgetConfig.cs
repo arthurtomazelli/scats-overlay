@@ -49,6 +49,8 @@ public sealed class WidgetConfig
     /// <summary>"auto" prefers a discrete GPU; otherwise a substring of the GPU name.</summary>
     public string Gpu { get; set; } = "auto";
     public Thresholds Thresholds { get; set; } = new();
+    /// <summary>Extra rows from another program, shown where "external" appears in Metrics.</summary>
+    public ExternalConfig External { get; set; } = new();
 
     // Behaviour
     public int PollIntervalMs { get; set; } = 1000;
@@ -58,6 +60,15 @@ public sealed class WidgetConfig
 
     public GameModeConfig GameMode { get; set; } = new();
     public CatConfig Cat { get; set; } = new();
+}
+
+public sealed class ExternalConfig
+{
+    /// <summary>A loopback http address returning JSON rows, e.g. "http://127.0.0.1:8000/rows". Empty = off.</summary>
+    public string Url { get; set; } = "";
+    public int IntervalSeconds { get; set; } = 2;
+    /// <summary>Your own names for rows, by row id. They replace the label the program sends.</summary>
+    public Dictionary<string, string> Labels { get; set; } = [];
 }
 
 /// <summary>The little code-glyph cat that sits on the taskbar.</summary>

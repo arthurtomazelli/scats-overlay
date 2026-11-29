@@ -19,6 +19,7 @@ public sealed class MainWindow : Window
     private readonly Border _root = new();
     private readonly Dictionary<string, RowView> _rows = new();
     private Grid _grid = new();
+    private string[] _built = [];
     private StackPanel _compact = new();
     private WidgetConfig _cfg;
     private Theme _theme;
@@ -100,6 +101,9 @@ public sealed class MainWindow : Window
         if (!IsVisible) return;
         if (Mode == DisplayMode.Desktop)
         {
+            // External rows come and go, so the grid follows the rows it is given.
+            if (!rows.Select(r => r.Id).SequenceEqual(_built)) BuildGrid(rows.Select(r => r.Id).ToArray());
+
             // Explorer restarts (and some shell transitions) replace the desktop window.
             if (_hwnd != IntPtr.Zero && !WindowPlacement.IsPinned(_hwnd)) WindowPlacement.PinToDesktop(_hwnd);
 
@@ -131,6 +135,7 @@ public sealed class MainWindow : Window
             : null;
 
         _rows.Clear();
+        _built = [];
         // Fresh panels also reset the grow-only column widths and the window size.
         SizeToContent = SizeToContent.Manual;
         Width = Height = double.NaN;
@@ -138,21 +143,32 @@ public sealed class MainWindow : Window
 
         if (Mode == DisplayMode.Desktop)
         {
-            _grid = new Grid();
-            for (int c = 0; c < 4; c++) _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            int r = 0;
-            foreach (var id in _cfg.Metrics)
-            {
-                _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                _rows[id] = new RowView(_grid, r++, _theme, _cfg);
-            }
-            _root.Child = _grid;
+            // "external" expands to rows that are only known once data arrives.
+            BuildGrid(_cfg.Metrics.Where(id => id != "external").ToArray());
         }
         else
         {
             _compact = new StackPanel { Orientation = Orientation.Horizontal };
             _root.Child = _compact;
         }
+    }
+
+    private void BuildGrid(string[] ids)
+    {
+        _rows.Clear();
+        _built = ids;
+        SizeToContent = SizeToContent.Manual;
+        Width = Height = double.NaN;
+        SizeToContent = SizeToContent.WidthAndHeight;
+
+        _grid = new Grid();
+        for (int c = 0; c < 4; c++) _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int r = 0; r < ids.Length; r++)
+        {
+            _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _rows[ids[r]] = new RowView(_grid, r, _theme, _cfg, ids[r] == "divider");
+        }
+        _root.Child = _grid;
     }
 
     private void LockColumnWidths()
@@ -165,7 +181,7 @@ public sealed class MainWindow : Window
     private void RenderCompact(IReadOnlyList<RowData> rows)
     {
         _compact.Children.Clear();
-        foreach (var row in rows.Where(r => r.Visible))
+        foreach (var row in rows.Where(r => r.Visible && !r.IsDivider))
         {
             var tb = new TextBlock { Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Bottom };
             tb.Inlines.Add(new Run(row.Label + " ") { Foreground = _theme.Label, FontSize = _theme.LabelSize, FontWeight = _theme.SmallWeight });
@@ -206,7 +222,9 @@ public sealed class MainWindow : Window
         private readonly TextBlock _label, _primary, _secondary;
         private readonly Sparkline? _spark;
 
-        public RowView(Grid grid, int row, Theme t, WidgetConfig cfg)
+        private readonly Border? _line;
+
+        public RowView(Grid grid, int row, Theme t, WidgetConfig cfg, bool divider)
         {
             var gap = new Thickness(0, 0, Math.Round(t.PrimarySize * 0.7), Math.Round(t.PrimarySize * 0.18));
             _label = Cell(grid, row, 0, new TextBlock
@@ -233,6 +251,15 @@ public sealed class MainWindow : Window
                 FontSize = t.SmallSize, FontWeight = t.SmallWeight, Foreground = t.Secondary,
                 Margin = new Thickness(0, 0, 0, gap.Bottom),
             });
+            if (divider)
+            {
+                _line = Cell(grid, row, 0, new Border
+                {
+                    Height = 1, Background = t.Separator, Opacity = 0.6, SnapsToDevicePixels = true,
+                    Margin = new Thickness(0, Math.Round(t.PrimarySize * 0.35), 0, Math.Round(t.PrimarySize * 0.55)),
+                });
+                Grid.SetColumnSpan(_line, 4);
+            }
             SetVisible(false);
         }
 
@@ -272,6 +299,7 @@ public sealed class MainWindow : Window
             var v = visible ? Visibility.Visible : Visibility.Collapsed;
             _label.Visibility = _primary.Visibility = _secondary.Visibility = v;
             if (_spark is not null) _spark.Visibility = v;
+            if (_line is not null) _line.Visibility = v;
         }
 
         private static T Cell<T>(Grid grid, int row, int col, T element) where T : FrameworkElement

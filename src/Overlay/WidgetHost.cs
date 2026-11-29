@@ -24,6 +24,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
     private readonly List<CatWindow> _cats = [];
     private readonly List<KittenWindow> _kittens = [];
     private SensorPoller? _poller;
+    private ExternalRowsSource? _external;
     private TrayIcon? _tray;
     private SettingsWindow? _settings;
     private ModeController? _modes;
@@ -67,6 +68,8 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         _windowEvents = new WindowEvents(TimeSpan.FromMilliseconds(50));
         _windowEvents.Changed += PlaceCat;
 
+        _external = new ExternalRowsSource(() => (Cfg, _activeMetrics.Contains("external")));
+        _external.Start();
         _poller = new SensorPoller(_hardware, () => (Cfg, _activeMetrics), OnSnapshot);
         _poller.Start();
     }
@@ -146,7 +149,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
             Volatile.Write(ref _renderPending, 0);
-            var rows = _presenter.Build(snapshot, ShownMetrics(), Cfg);
+            var rows = _presenter.Build(snapshot, ShownMetrics(), Cfg, _external?.Rows ?? []);
             foreach (var w in _widgets) w.Render(rows);
             foreach (var c in _cats) c.Update(snapshot);
         });
@@ -245,7 +248,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
     {
         if (_settings is null)
         {
-            _settings = new SettingsWindow(_config, OpenConfig);
+            _settings = new SettingsWindow(_config, OpenConfig, () => _external?.Rows ?? []);
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
         }
@@ -284,6 +287,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         _returnCheck.Stop();
         _windowEvents?.Dispose();
         _poller?.Dispose();
+        _external?.Dispose();
         _modes?.Dispose();
         _tray?.Dispose();
         _hardware.Dispose();
