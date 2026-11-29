@@ -69,6 +69,11 @@ public sealed class ExternalConfig
     public int IntervalSeconds { get; set; } = 2;
     /// <summary>Your own names for rows, by row id. They replace the label the program sends.</summary>
     public Dictionary<string, string> Labels { get; set; } = [];
+    /// <summary>
+    /// Your own groups for child rows, by row id. Once any is set, children are nested under their
+    /// group and the rest under "other".
+    /// </summary>
+    public Dictionary<string, string> Groups { get; set; } = [];
 }
 
 /// <summary>The little code-glyph cat that sits on the taskbar.</summary>

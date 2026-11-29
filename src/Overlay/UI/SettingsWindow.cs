@@ -201,20 +201,40 @@ public sealed class SettingsWindow : Window
 
         // One name box per row the program is sending right now, plus any already renamed.
         var labels = _cfg.External.Labels ??= [];
-        var current = _externalRows().ToDictionary(r => r.Id, r => r.Label);
-        var ids = current.Keys.Union(labels.Keys).ToList();
+        var groups = _cfg.External.Groups ??= [];
+        var live = _externalRows();
+        var current = live.ToDictionary(r => r.Id, r => r.Label);
+        var children = live.Where(r => r.Child).Select(r => r.Id).Union(groups.Keys).ToHashSet();
+        var ids = current.Keys.Union(labels.Keys).Union(groups.Keys).ToList();
         if (ids.Count > 0)
-            p.Children.Add(Hint("Row names (empty = the program's own). Reopen settings to list new rows."));
+            p.Children.Add(Hint("Name (empty = the program's own) and, for nested rows, a group. Rows with the " +
+                                "same group are listed together. Reopen settings to list new rows."));
         foreach (var id in ids)
         {
-            var box = new TextBox { Text = labels.GetValueOrDefault(id, ""), ToolTip = id };
-            box.TextChanged += (_, _) =>
+            TextBox Entry(Dictionary<string, string> into, string tip)
             {
-                var name = box.Text.Trim();
-                if (name.Length > 0) labels[id] = name; else labels.Remove(id);
-                Changed();
-            };
-            p.Children.Add(Row(current.GetValueOrDefault(id, id), box));
+                var box = new TextBox { Text = into.GetValueOrDefault(id, ""), ToolTip = tip };
+                box.TextChanged += (_, _) =>
+                {
+                    var text = box.Text.Trim();
+                    if (text.Length > 0) into[id] = text; else into.Remove(id);
+                    Changed();
+                };
+                return box;
+            }
+
+            var fields = new Grid();
+            fields.ColumnDefinitions.Add(new ColumnDefinition());
+            fields.ColumnDefinitions.Add(new ColumnDefinition());
+            fields.Children.Add(Entry(labels, "Name"));
+            if (children.Contains(id))
+            {
+                var group = Entry(groups, "Group");
+                group.Margin = new Thickness(6, 0, 0, 0);
+                Grid.SetColumn(group, 1);
+                fields.Children.Add(group);
+            }
+            p.Children.Add(Row(current.GetValueOrDefault(id, id), fields));
         }
 
         var t = _cfg.Thresholds;

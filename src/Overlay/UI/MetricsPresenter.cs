@@ -21,9 +21,12 @@ public sealed class RowData
     public bool SparkHot { get; init; }
     /// <summary>A thin line between groups of rows instead of a metric.</summary>
     public bool IsDivider { get; init; }
-    /// <summary>Drawn as a branch of the row above.</summary>
-    public bool IsChild { get; init; }
-    public bool IsLastChild { get; set; }
+    /// <summary>Tree nesting: 0 = none, 1 = branch of the row above, 2 = branch of a group.</summary>
+    public int Depth { get; set; }
+    /// <summary>Last branch at its own level.</summary>
+    public bool IsLast { get; set; }
+    /// <summary>At depth 2, the outer line carries on past this row to a later group.</summary>
+    public bool OuterLine { get; set; }
 
     public static RowData Hidden(string id) => new() { Id = id, Visible = false };
 }
@@ -43,7 +46,7 @@ public sealed class MetricsPresenter
         {
             if (id == "external")
             {
-                rows.AddRange(external.Select(e => External(e, cfg)));
+                AddExternal(rows, external, cfg);
                 continue;
             }
             rows.Add(id switch
@@ -61,8 +64,6 @@ public sealed class MetricsPresenter
             });
         }
         HideLooseDividers(rows);
-        for (int i = 0; i < rows.Count; i++)
-            rows[i].IsLastChild = rows[i].IsChild && (i + 1 == rows.Count || !rows[i + 1].IsChild);
         return rows;
     }
 
@@ -78,6 +79,58 @@ public sealed class MetricsPresenter
         }
     }
 
+    /// <summary>Adds external rows, nesting each run of child rows (and grouping it, if groups are set).</summary>
+    private void AddExternal(List<RowData> rows, IReadOnlyList<ExternalRow> external, WidgetConfig cfg)
+    {
+        for (int i = 0; i < external.Count;)
+        {
+            if (!external[i].Child)
+            {
+                rows.Add(External(external[i++], cfg));
+                continue;
+            }
+            var run = external.Skip(i).TakeWhile(e => e.Child).ToList();
+            i += run.Count;
+
+            if (run.All(e => GroupOf(e, cfg) is null))
+            {
+                for (int c = 0; c < run.Count; c++)
+                    rows.Add(Branch(External(run[c], cfg), 1, c == run.Count - 1));
+                continue;
+            }
+
+            // Named groups in alphabetical order, then everything without one.
+            var groups = run.GroupBy(e => GroupOf(e, cfg) ?? "", StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            for (int g = 0; g < groups.Count; g++)
+            {
+                bool lastGroup = g == groups.Count - 1;
+                var name = groups[g].Key.Length > 0 ? groups[g].Key : "other";
+                var header = new RowData { Id = "external:group:" + groups[g].Key.ToLowerInvariant(), Label = name };
+                rows.Add(Branch(header, 1, lastGroup));
+
+                var members = groups[g].ToList();
+                for (int c = 0; c < members.Count; c++)
+                {
+                    var row = Branch(External(members[c], cfg), 2, c == members.Count - 1);
+                    row.OuterLine = !lastGroup;
+                    rows.Add(row);
+                }
+            }
+        }
+    }
+
+    private static string? GroupOf(ExternalRow e, WidgetConfig cfg) =>
+        cfg.External.Groups?.GetValueOrDefault(e.Id)?.Trim() is { Length: > 0 } group ? group : null;
+
+    private static RowData Branch(RowData row, int depth, bool last)
+    {
+        row.Depth = depth;
+        row.IsLast = last;
+        return row;
+    }
+
     private RowData External(ExternalRow e, WidgetConfig cfg)
     {
         var id = "external:" + e.Id;
@@ -86,7 +139,7 @@ public sealed class MetricsPresenter
         double max = e.SparkMax is double m && m > 0 ? m : Math.Max(1, history?.Max() ?? 1);
         return new RowData
         {
-            Id = id, SparkHot = hot, IsChild = e.Child,
+            Id = id, SparkHot = hot,
             Label = cfg.External.Labels?.GetValueOrDefault(e.Id) is { Length: > 0 } name ? name : e.Label,
             Primary = e.Value is { } v ? new(v.Text, v.Hot) : null,
             Secondary = e.Details.Select(d => new Part(d.Text, d.Hot)).ToList(),

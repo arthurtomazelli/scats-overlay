@@ -260,7 +260,7 @@ public sealed class MainWindow : Window
             _indent = Math.Round(t.PrimarySize * 1.1);
             _branch = Cell(grid, row, 0, new TreeBranch(t.Separator, _labelMargin.Bottom + t.LabelSize * 0.62)
             {
-                Width = _indent, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
+                HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
             });
             _branch.VerticalAlignment = VerticalAlignment.Stretch;
             if (divider)
@@ -285,11 +285,14 @@ public sealed class MainWindow : Window
             // with no number or graph beside it, it can use those columns too.
             bool wide = d.Id.StartsWith("external:") && d.Primary is null && d.Spark is null;
             Grid.SetColumnSpan(_label, wide ? 3 : 1);
-            _label.Margin = d.IsChild
-                ? new Thickness(_indent, _labelMargin.Top, _labelMargin.Right, _labelMargin.Bottom)
+            // A little air above each group sets it apart from what comes before.
+            double top = d.Id.StartsWith("external:group:") ? Math.Round(t.LabelSize * 0.6) : _labelMargin.Top;
+            _label.Margin = d.Depth > 0
+                ? new Thickness(_indent * d.Depth, top, _labelMargin.Right, _labelMargin.Bottom)
                 : _labelMargin;
-            _branch.Visibility = d.IsChild ? Visibility.Visible : Visibility.Collapsed;
-            _branch.Last = d.IsLastChild;
+            _branch.Visibility = d.Depth > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _branch.Width = _indent * Math.Max(1, d.Depth);
+            _branch.Shape(_indent, d.Depth, d.IsLast, d.OuterLine);
             _primary.Text = d.Primary?.Text ?? "";
             _primary.Foreground = d.Primary?.Hot == true ? t.Accent : t.Primary;
 

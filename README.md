@@ -122,7 +122,8 @@ The endpoint returns:
 ] }
 ```
 
-Only `id` is required. `"child": true` draws a row as a tree branch of the one above it. A `⚡` in a detail is drawn as a small filled bolt. `spark` feeds the history graph; without `sparkMax` it scales to the recent
+Only `id` is required. `"child": true` draws a row as a tree branch of the one above it; child rows can be put in groups
+of your own (settings window, or `external.groups` by row id), with the rest under "other". A `⚡` in a detail is drawn as a small filled bolt. `spark` feeds the history graph; without `sparkMax` it scales to the recent
 peak. Only loopback `http` addresses are accepted, replies are limited to 16 KB and 16 rows, and the
 rows hide when the program isn't answering. It's off by default.
 
