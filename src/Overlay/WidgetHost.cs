@@ -281,7 +281,11 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         }
         foreach (var c in _cats)
         {
-            var spot = new CatHitWindow(c, _catMenu.Toggle, _catMenu.DropOn);
+            var spot = new CatHitWindow(c, _catMenu.Toggle, cat =>
+            {
+                _catMenu.Hide();
+                cat.ToggleParked();
+            }, _catMenu.DropOn);
             spot.Show();
             _catSpots.Add(spot);
         }

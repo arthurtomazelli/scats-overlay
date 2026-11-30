@@ -34,6 +34,12 @@ public abstract class CatPopupWindow : Window
     /// <summary>Puts the window back in its usual spot, unless it is busy elsewhere.</summary>
     protected abstract void Reposition();
 
+    /// <summary>Tucked down for good: only its head and paws show above the taskbar.</summary>
+    protected virtual bool Parked => false;
+
+    /// <summary>Height of the peeking pose above the edge its paws rest on, in DIPs.</summary>
+    protected double PeekingHeight => (CatView.PeekEdgeRow + 1) * _cat.BlockSize;
+
     /// <summary>It has just started something the kitten may need to react to.</summary>
     protected virtual void OnMoved() { }
 
@@ -144,7 +150,7 @@ public abstract class CatPopupWindow : Window
         {
             // Only part of it under the card: it stays on the floor and leans away from the card,
             // rather than sliding over to peek over the top.
-            if (LeanSide(card) is int side and not 0) StartLean(side, card);
+            if (!Parked && LeanSide(card) is int side and not 0) StartLean(side, card);
             else StartPeek();
         }
     }
@@ -158,7 +164,7 @@ public abstract class CatPopupWindow : Window
         var screen = Screens.ByName(ScreenName);
         var area = screen.WorkingArea;
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        int height = (int)Math.Round(_cat.CatHeight * scale);
+        int height = (int)Math.Round((Parked ? PeekingHeight : _cat.CatHeight) * scale);
         body = new System.Drawing.Rectangle(
             HomeX(area, scale) + (int)Math.Round(_cat.BodyLeft * scale), area.Bottom - height,
             (int)Math.Round(_cat.BodyWidth * scale), height);
@@ -256,6 +262,7 @@ public abstract class CatPopupWindow : Window
         _peekLift = 0;
         _cardSpeed = 0;
         _cat.SetPeeking(true);
+        _cat.SetPeekPaws(false); // parked, they were already out
         _peekClock.Restart();
         CompositionTarget.Rendering += OnPeekFrame;
         OnMoved();
@@ -619,6 +626,13 @@ public abstract class CatPopupWindow : Window
     /// <summary>Gets up from the floor: the whole cat rises from behind the taskbar into its seat.</summary>
     protected void StartGetUp()
     {
+        if (Parked)
+        {
+            // Down on the taskbar is where it stays.
+            _cat.Unsquish();
+            EndPeekNow();
+            return;
+        }
         _peek = PeekPhase.GettingUp;
         _getUpT = 0;
         _cat.Unsquish(); // the touchdown squish is over: up it gets
@@ -646,8 +660,9 @@ public abstract class CatPopupWindow : Window
     protected double PeekHeight(double edge)
     {
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        double pawsBottom = BottomY(Screens.ByName(ScreenName).WorkingArea, scale)
-            + (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+        var area = Screens.ByName(ScreenName).WorkingArea;
+        double pawsBottom = Parked ? area.Bottom
+            : BottomY(area, scale) + (_cat.GridTop + PeekingHeight) * scale;
         return (pawsBottom - edge) / scale;
     }
 

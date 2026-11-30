@@ -109,6 +109,9 @@ the devices found on your local network: drop files on the cat (or use `[add]`),
 to send them. No original timestamps are sent, so the files arrive dated with the time of transfer.
 While the menu is open the cat stays awake and doesn't show thoughts.
 
+Right-click the cat to tuck it down out of the way, with only its head and paws above the taskbar;
+right-click again to sit it back up. It starts sitting again after a restart.
+
 By default the cat only sends, and receiving is still done by the LocalSend app. With
 `cat.localSend.receive` ("Receive files on the cat"), the cat receives instead:
 

@@ -27,6 +27,7 @@ public sealed class CatWindow : CatPopupWindow
     private readonly Random _rng = new();
     private bool _napping;
     private bool _menuOpen;
+    private bool _parked;
     private long _napEndsAt;
     private long _nextNapAt;
     private bool _fullscreen;   // the focused window is a fullscreen app
@@ -90,6 +91,26 @@ public sealed class CatWindow : CatPopupWindow
         _cat.SetAsleep(false);
     }
 
+    protected override bool Parked => _parked;
+
+    /// <summary>
+    /// Tucks it down so only its head and paws show above the taskbar, in the same spot, or sits it
+    /// back up. Tucked down it stays awake (and, as when peeking, has no thoughts).
+    /// </summary>
+    public void ToggleParked()
+    {
+        if (_hwnd == IntPtr.Zero || _running || _away) return;
+        EndPeekOrLeanNow();
+        _parked = !_parked;
+        _napping = false;
+        _cat.SetAsleep(false);
+        _nextNapAt = Environment.TickCount64 + RandomMs(_cfg.AwakeMinutes, 3, 12);
+        if (!_parked) _cat.SetPeeking(false);
+        Reposition();
+        _cat.Squish();
+        Moved?.Invoke();
+    }
+
     /// <summary>Where a seated cat is on screen, in physical pixels (all x's are screen x's).</summary>
     public readonly record struct SeatedPose(int BodyLeft, int BodyRight, int TailTip, int Top, int Floor, bool Flipped, bool Asleep);
 
@@ -104,7 +125,8 @@ public sealed class CatWindow : CatPopupWindow
             if (_hwnd == IntPtr.Zero || _running || _away || IsPeeking || !IsVisible || !Native.GetWindowRect(_hwnd, out var r))
                 return null;
             if (_leaning) return HomeSeat; // its feet haven't moved, whatever it's leaning
-            return PoseAt(r.Left + RoomPx, r.Bottom);
+            // Tucked down, the window reaches below the taskbar's edge.
+            return PoseAt(r.Left + RoomPx, _parked ? Screens.ByName(ScreenName).WorkingArea.Bottom : r.Bottom);
         }
     }
 
@@ -123,7 +145,7 @@ public sealed class CatWindow : CatPopupWindow
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int X(double dip) => left + (int)Math.Round(dip * scale);
         return new SeatedPose(X(_cat.BodyLeft), X(_cat.BodyLeft + _cat.BodyWidth), X(_cat.TailTipX),
-            bottom - (int)Math.Round(_cat.CatHeight * scale), bottom, _cfg.Flip, _cat.Asleep);
+            bottom - (int)Math.Round((_parked ? PeekingHeight : _cat.CatHeight) * scale), bottom, _cfg.Flip, _cat.Asleep);
     }
 
     /// <summary>
@@ -336,7 +358,7 @@ public sealed class CatWindow : CatPopupWindow
     /// </summary>
     private void UpdateNap()
     {
-        if (_menuOpen) return;
+        if (_menuOpen || _parked) return;
         switch (_cfg.Pose.ToLowerInvariant())
         {
             case "sleep": _cat.SetAsleep(true); return;
@@ -397,6 +419,7 @@ public sealed class CatWindow : CatPopupWindow
             X = r.Left + RoomPx + (int)(_cat.CatWidth * scale * 0.5),
             Y = r.Bottom - (int)(_cat.CatHeight * scale * 0.4),
         };
+        if (_parked) p.Y = HomeSeat.Floor - (int)(PeekingHeight * scale * 0.4);
         var under = Native.WindowFromPoint(p);
         if (under == IntPtr.Zero) return true;
         var root = Native.GetAncestor(under, Native.GA_ROOT);
@@ -415,7 +438,9 @@ public sealed class CatWindow : CatPopupWindow
     {
         if (_hwnd == IntPtr.Zero || _running || _away || IsPeeking || _leaning || !IsVisible || !Native.GetWindowRect(_hwnd, out var r)) return;
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        if (x >= r.Left + RoomPx && x < r.Left + RoomPx + _cat.CatWidth * scale && y >= r.Bottom - _cat.CatHeight * scale && y < r.Bottom)
+        int bottom = _parked ? HomeSeat.Floor : r.Bottom;
+        double height = (_parked ? PeekingHeight : _cat.CatHeight) * scale;
+        if (x >= r.Left + RoomPx && x < r.Left + RoomPx + _cat.CatWidth * scale && y >= bottom - height && y < bottom)
             _cat.Squish();
     }
 
@@ -446,7 +471,15 @@ public sealed class CatWindow : CatPopupWindow
         if (_leaning) return;  // placed (padded) when the lean started
         var area = Screens.ByName(ScreenName).WorkingArea;
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        WindowPlacement.MoveTo(_hwnd, HomeX(area, scale) - RoomPx, BottomY(area, scale));
+        int y = BottomY(area, scale);
+        if (_parked)
+        {
+            // The peeking pose, its paws resting on the taskbar's edge.
+            _cat.SetPeeking(true);
+            _cat.SetPeekPaws(true);
+            y = area.Bottom - (int)Math.Round((_cat.GridTop + PeekingHeight) * scale);
+        }
+        WindowPlacement.MoveTo(_hwnd, HomeX(area, scale) - RoomPx, y);
     }
 
     /// <summary>

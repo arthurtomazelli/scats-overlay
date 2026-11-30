@@ -23,7 +23,8 @@ internal sealed class CatHitWindow : Window
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private IntPtr _hwnd;
 
-    public CatHitWindow(CatWindow cat, Action<CatWindow> clicked, Action<CatWindow, string[]> dropped)
+    public CatHitWindow(CatWindow cat, Action<CatWindow> clicked, Action<CatWindow> rightClicked,
+        Action<CatWindow, string[]> dropped)
     {
         Cat = cat;
         WindowStyle = WindowStyle.None;
@@ -39,6 +40,7 @@ internal sealed class CatHitWindow : Window
         Title = "Overlay cat menu spot";
         Cursor = System.Windows.Input.Cursors.Hand;
         MouseLeftButtonUp += (_, _) => clicked(Cat);
+        MouseRightButtonUp += (_, _) => rightClicked(Cat);
 
         SourceInitialized += (_, _) =>
         {
