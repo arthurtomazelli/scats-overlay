@@ -585,10 +585,22 @@ public sealed class CatView : FrameworkElement
         InvalidateVisual();
     }
 
+    private bool _quiet;
+
+    /// <summary>No thought bubble while something else is up where it would be.</summary>
+    public void SetQuiet(bool quiet)
+    {
+        if (quiet == _quiet) return;
+        _quiet = quiet;
+        _phrase = null;
+        _nextBubble = _rng.Next(40, 120);
+        InvalidateVisual();
+    }
+
     /// <summary>Types <paramref name="phrase"/> into the thought bubble right away.</summary>
     public void Say(string phrase)
     {
-        if (!_thoughts) return;
+        if (!_thoughts || _quiet) return;
         _phrase = phrase.Length > MaxBubbleChars ? phrase[..MaxBubbleChars] : phrase;
         _typed = 0;
         _holdFrames = _rng.Next(16, 24);
@@ -648,7 +660,7 @@ public sealed class CatView : FrameworkElement
             _nextScan = _rng.Next(60, 140);
         }
 
-        if (!_asleep && !_peeking && !_leaning && _thoughts) StepBubble();
+        if (!_asleep && !_peeking && !_leaning && !_quiet && _thoughts) StepBubble();
         InvalidateVisual();
     }
 

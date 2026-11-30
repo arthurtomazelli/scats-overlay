@@ -130,6 +130,23 @@ public sealed class CatConfig
     /// </summary>
     public bool Flip { get; set; } = false;
     public KittenConfig Kitten { get; set; } = new();
+    public LocalSendConfig LocalSend { get; set; } = new();
+}
+
+/// <summary>
+/// A menu that opens when the cat is clicked, with a LocalSend page to send files to other devices.
+/// Off by default: when on, the cat takes clicks instead of letting them through.
+/// </summary>
+public sealed class LocalSendConfig
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>The port LocalSend devices listen on.</summary>
+    public int Port { get; set; } = 53317;
+    /// <summary>
+    /// The cat also receives, asking before each transfer. It takes the port, so the LocalSend app
+    /// has to be closed on this PC, and an inbound firewall rule is added.
+    /// </summary>
+    public bool Receive { get; set; } = false;
 }
 
 /// <summary>A tiny second cat that keeps the big one company, batting its tail or leaping over it.</summary>

@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Overlay.Interop;
 using Overlay.Config;
+using Overlay.LocalSend;
 using Overlay.Modes;
 using Overlay.Sensors;
 using Overlay.UI;
@@ -23,6 +24,10 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
     private readonly List<MainWindow> _widgets = [];
     private readonly List<CatWindow> _cats = [];
     private readonly List<KittenWindow> _kittens = [];
+    private readonly List<CatHitWindow> _catSpots = [];
+    private CatMenuWindow? _catMenu;
+    private LocalSendReceiver? _receiver;
+    private int _firewallPort;
     private SensorPoller? _poller;
     private ExternalRowsSource? _external;
     private TrayIcon? _tray;
@@ -212,6 +217,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         }
 
         SyncKittens();
+        SyncCatMenu();
         RefreshActiveMetrics();
     }
 
@@ -231,6 +237,73 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
             var k = new KittenWindow(c, Cfg.Cat);
             k.Show();
             _kittens.Add(k);
+        }
+    }
+
+    /// <summary>A click and drop spot over each cat when the cat menu is on, none otherwise.</summary>
+    private void SyncCatMenu()
+    {
+        bool want = Cfg.Cat.LocalSend.Enabled && _cats.Count > 0;
+        // Cats are rebuilt when the monitors change; the spots follow the new ones.
+        if (want && _catSpots.Select(s => s.Cat).SequenceEqual(_cats))
+        {
+            SyncReceiver(want);
+            return;
+        }
+        foreach (var s in _catSpots) s.Close();
+        _catSpots.Clear();
+        _catMenu?.Hide();
+        if (!want)
+        {
+            SyncReceiver(want);
+            return;
+        }
+        if (_catMenu is null)
+        {
+            try
+            {
+                var identity = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "scats-overlay", "localsend.pfx");
+                var client = new LocalSendClient(() => LocalSendApp.Alias, identity);
+                _receiver = new LocalSendReceiver(client, () => LocalSendApp.ReceiveFolder);
+                var tab = new LocalSendTab(client, _receiver, () => Cfg.Cat.LocalSend.Port);
+                _catMenu = new CatMenuWindow([tab], () => Cfg);
+                tab.Attention += () =>
+                {
+                    if (_cats.Count > 0) _catMenu.Announce(_cats[0], tab);
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Cat menu could not start", ex);
+                return;
+            }
+        }
+        foreach (var c in _cats)
+        {
+            var spot = new CatHitWindow(c, _catMenu.Toggle, _catMenu.DropOn);
+            spot.Show();
+            _catSpots.Add(spot);
+        }
+        SyncReceiver(want);
+    }
+
+    /// <summary>Receiving, and the firewall rule for it, follow the settings.</summary>
+    private void SyncReceiver(bool menuOn)
+    {
+        if (_receiver is null) return;
+        var cfg = Cfg.Cat.LocalSend;
+        if (menuOn && cfg.Receive)
+        {
+            if (_firewallPort != cfg.Port) ReceiveFirewall.Allow(cfg.Port); // before listening, so Windows doesn't ask
+            _firewallPort = cfg.Port;
+            _receiver.Start(cfg.Port);
+        }
+        else if (_receiver.On)
+        {
+            _receiver.Stop();
+            ReceiveFirewall.Remove();
+            _firewallPort = 0;
         }
     }
 
@@ -285,6 +358,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _catPlacement.Stop();
         _returnCheck.Stop();
+        _receiver?.Dispose();
         _windowEvents?.Dispose();
         _poller?.Dispose();
         _external?.Dispose();

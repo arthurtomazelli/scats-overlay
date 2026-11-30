@@ -26,6 +26,7 @@ public sealed class CatWindow : CatPopupWindow
     private long _frames;
     private readonly Random _rng = new();
     private bool _napping;
+    private bool _menuOpen;
     private long _napEndsAt;
     private long _nextNapAt;
     private bool _fullscreen;   // the focused window is a fullscreen app
@@ -70,6 +71,23 @@ public sealed class CatWindow : CatPopupWindow
             CompositionTarget.Rendering -= OnPeekFrame;
             CompositionTarget.Rendering -= OnLeanFrame;
         };
+    }
+
+    public IntPtr Handle => _hwnd;
+
+    /// <summary>While the cat's menu is up it stays awake and keeps its thoughts to itself.</summary>
+    public void SetMenuOpen(bool open)
+    {
+        if (open == _menuOpen) return;
+        _menuOpen = open;
+        _cat.SetQuiet(open);
+        // Either way the next nap is a full wait away, not the moment the menu closes.
+        long now = Environment.TickCount64;
+        _nextNapAt = now + RandomMs(_cfg.AwakeMinutes, 3, 12);
+        if (_fullscreen) _fullscreenNapAt = now + FullscreenSettleMs();
+        if (!open) return;
+        _napping = false;
+        _cat.SetAsleep(false);
     }
 
     /// <summary>Where a seated cat is on screen, in physical pixels (all x's are screen x's).</summary>
@@ -318,6 +336,7 @@ public sealed class CatWindow : CatPopupWindow
     /// </summary>
     private void UpdateNap()
     {
+        if (_menuOpen) return;
         switch (_cfg.Pose.ToLowerInvariant())
         {
             case "sleep": _cat.SetAsleep(true); return;

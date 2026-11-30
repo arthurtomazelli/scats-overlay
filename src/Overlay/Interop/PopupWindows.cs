@@ -48,7 +48,8 @@ internal static class PopupWindows
                 if (root == IntPtr.Zero) root = hit;
                 if (root == self || !seen.Add(root) || !IsAbove(root, self)) continue;
                 if (IsPopup(root, out bounds, out var reason)) return root;
-                if (root != _lastRejected)
+                // Our own windows over the cat are expected, and two of them would defeat "once".
+                if (root != _lastRejected && reason != "own window")
                 {
                     // Something is over the cat but doesn't count; say why, once per window.
                     _lastRejected = root;

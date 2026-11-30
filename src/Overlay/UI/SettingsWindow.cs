@@ -259,6 +259,9 @@ public sealed class SettingsWindow : Window
         p.Children.Add(Hint("\"auto\" sits and takes random naps."));
         p.Children.Add(Check("Thought bubble", c.Thoughts, v => c.Thoughts = v));
         p.Children.Add(Check("Squish when clicked", c.ClickReactions, v => c.ClickReactions = v));
+        p.Children.Add(Check("Click for a LocalSend menu (and drop files on the cat)", c.LocalSend.Enabled, v => c.LocalSend.Enabled = v));
+        p.Children.Add(Check("Receive files on the cat", c.LocalSend.Receive, v => c.LocalSend.Receive = v));
+        p.Children.Add(Hint("Needs the menu above, and the LocalSend app closed on this PC. Adds an inbound firewall rule."));
         p.Children.Add(Check("Peek over notifications that cover it", c.PeekOverPopups, v => c.PeekOverPopups = v));
         p.Children.Add(Check("Mood follows CPU load", c.Moods, v => c.Moods = v));
         p.Children.Add(Check("Get out of the way of fullscreen apps", c.AvoidFullscreen, v => c.AvoidFullscreen = v));

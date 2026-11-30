@@ -101,6 +101,34 @@ The task points at the Release build in this repo. Pass `-ExePath` to point it s
 | `cat.kitten.enabled`, `cat.kitten.scale` | The kitten, and its size (0.5 by default) |
 | `cat.kitten.jumpEverySeconds` | How often it leaps over the big cat: random within `[min, max]` |
 
+## Cat menu (LocalSend)
+
+Off by default. With `cat.localSend.enabled` (settings window, Cat tab), clicking the cat opens a
+small menu with a [LocalSend](https://localsend.org) page, drawn like its thought bubble. It lists
+the devices found on your local network: drop files on the cat (or use `[add]`), then click a device
+to send them. No original timestamps are sent, so the files arrive dated with the time of transfer.
+While the menu is open the cat stays awake and doesn't show thoughts.
+
+By default the cat only sends, and receiving is still done by the LocalSend app. With
+`cat.localSend.receive` ("Receive files on the cat"), the cat receives instead:
+
+- The menu comes up with each offer of files, to accept or decline; a saved file can be shown in its
+  folder. Files go to the folder set in the LocalSend app, or Downloads, and nothing is replaced.
+- A text message is shown right in the menu, to copy or to save as a `.txt`. Nothing is written
+  unless you save it.
+- The LocalSend app has to be closed on this PC, since both use the same port (turn off its start
+  with Windows too).
+- An inbound firewall rule is added for this program, that port and the local subnet only, and
+  removed when you turn receiving off.
+
+Limits:
+
+- While the menu is on, the cat takes clicks instead of letting them through to what's behind it.
+- Devices are found by asking every address of your /24 networks when the menu opens (port
+  `cat.localSend.port`, 53317 by default).
+- Sending to devices that ask for a PIN, and sending folders, aren't supported yet. Folders received
+  arrive as loose files.
+
 ## External rows
 
 Another program on the same PC can add rows to the widget. Add `"external"` to `metrics` where the
