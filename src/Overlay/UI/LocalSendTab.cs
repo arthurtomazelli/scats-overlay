@@ -26,8 +26,9 @@ internal sealed class LocalSendTab : ICatTab
     private readonly LocalSendReceiver _receiver;
     private readonly Func<int> _port;
     private (string, IncomingState)? _announced;
-    private (string? Session, string? Text, bool Good) _messageNote;
+    private (string? Session, string? Text, bool Good) _outcome;
     private (string? Session, double Offset) _messageScroll;
+    private (string? Session, int Index) _copyPending;
     private readonly StackPanel _view = new();
     private readonly List<string> _files = [];
     private readonly Dictionary<string, LocalSendDevice> _devices = [];
@@ -65,6 +66,11 @@ internal sealed class LocalSendTab : ICatTab
         {
             _announced = (offer.Session, offer.State);
             Attention?.Invoke();
+        }
+        if (offer is not null && _copyPending.Session == offer.Session && offer.PathOf(_copyPending.Index) is { } path)
+        {
+            _copyPending = default;
+            Try(offer, () => ClipboardImage.Set(path), "copied ✓");
         }
         if (Menu is { IsVisible: true }) Build();
     }
@@ -259,21 +265,46 @@ internal sealed class LocalSendTab : ICatTab
             _view.Children.Add(row);
         }
 
-        UIElement Show(string path) => Button("show", () => { LocalSendApp.ShowInFolder(path); Menu?.Hide(); });
-
         var files = offer.Files;
         var saved = offer.Saved;
-        bool done = offer.State == IncomingState.Done, ended = !offer.Busy;
+        bool asking = offer.State == IncomingState.Asking, done = offer.State == IncomingState.Done, ended = !offer.Busy;
+        bool alone = files.Count == 1, held = offer.Held;
+        // It can pop up under the mouse: a click already on its way doesn't answer.
+        bool Ready() => DateTime.UtcNow - offer.Arrived > TimeSpan.FromMilliseconds(700);
+
         UIElement Ok() => Button("ok", _receiver.Dismiss);
-        int count = done ? saved.Count : files.Count, shown = Math.Min(count, 5);
+        UIElement Show(string path) => Button("show", () => { LocalSendApp.ShowInFolder(path); Menu?.Hide(); });
+        UIElement Save() => Button(alone ? "save" : "save all",
+            () => Try(offer, () => _receiver.SaveHeld(offer), "saved ✓"), Ink);
+        UIElement Copy(int index) => Button("copy", () =>
+        {
+            if (offer.PathOf(index) is { } path) Try(offer, () => ClipboardImage.Set(path), "copied ✓");
+            else if (Ready())
+            {
+                // Not here yet: take it without saving, and copy when it lands.
+                _copyPending = (offer.Session, index);
+                offer.Accept(hold: true);
+            }
+        }, Ink);
+
+        int shown = Math.Min(files.Count, 8);
         for (int i = 0; i < shown; i++)
         {
-            bool last = i == count - 1;
+            var path = offer.PathOf(i);
+            bool picture = ClipboardImage.IsPicture(files[i].Name);
             // What can be done with a file sits beside its name, as in the send list.
-            if (done) Branch(Path.GetFileName(saved[i]), last, count > 1 ? [Show(saved[i])] : [Show(saved[i]), Ok()]);
-            else Branch(files[i].Name, last, ended && count == 1 ? Ok() : Text(Size(files[i].Size), Dim));
+            var right = new List<UIElement>();
+            if (picture && (path is not null || (asking && !alone))) right.Add(Copy(i));
+            if (ended && path is not null)
+            {
+                if (!held) right.Add(Show(path));
+                else if (alone) right.Add(Save());
+            }
+            if (ended && alone) right.Add(Ok());
+            if (right.Count == 0 && !done) right.Add(Text(Size(files[i].Size), Dim));
+            Branch(path is null ? files[i].Name : Path.GetFileName(path), i == files.Count - 1, [.. right]);
         }
-        if (count > shown) _view.Children.Add(Text($"└─ and {count - shown} more ({Size(offer.Total)} in all)", Dim));
+        if (files.Count > shown) _view.Children.Add(Text($"└─ and {files.Count - shown} more ({Size(offer.Total)} in all)", Dim));
 
         if (offer.State == IncomingState.Receiving)
         {
@@ -285,12 +316,13 @@ internal sealed class LocalSendTab : ICatTab
         // What happened on the left, what can be done about it on the right, on one line.
         var buttons = new List<UIElement>();
         var status = "";
+        bool good = false;
         switch (offer.State)
         {
             case IncomingState.Asking:
-                // It can pop up under the mouse: a click already on its way doesn't answer.
-                bool Ready() => DateTime.UtcNow - offer.Arrived > TimeSpan.FromMilliseconds(700);
-                buttons.Add(Button("accept", () => { if (Ready()) offer.Accept(); }, Ink));
+                bool picture = alone && ClipboardImage.IsPicture(files[0].Name);
+                if (picture) buttons.Add(Copy(0));
+                buttons.Add(Button(!alone ? "save all" : picture ? "save" : "accept", () => { if (Ready()) offer.Accept(); }, Ink));
                 buttons.Add(Button("decline", () => { if (Ready()) offer.Decline(); }));
                 break;
             case IncomingState.Receiving:
@@ -299,21 +331,41 @@ internal sealed class LocalSendTab : ICatTab
             default:
                 status = offer.State switch
                 {
-                    IncomingState.Done => "saved ✓",
+                    IncomingState.Done => held ? "not saved" : "saved ✓",
                     IncomingState.Declined => "declined",
                     IncomingState.Canceled => "canceled",
                     _ => offer.Problem,
                 };
-                if (count != 1) buttons.Add(Ok()); // a lone file already has it beside its name
+                good = done && !held;
+                if (_outcome.Session == offer.Session) (status, good) = (_outcome.Text!, _outcome.Good);
+                // A lone file already has these beside its name.
+                if (!alone && held && saved.Count > 0) buttons.Add(Save());
+                if (!alone) buttons.Add(Ok());
                 break;
         }
-        var result = Text(status, offer.State == IncomingState.Done ? Good : Accent);
+        var result = Text(status, good ? Good : Accent);
         result.TextWrapping = TextWrapping.Wrap;
-        result.Margin = new Thickness(22, 0, 0, 0); // under the file names, past their branch
         var actions = Row(result, [.. buttons]);
+        result.Margin = new Thickness(22, 0, 8, 0); // under the file names, past their branch
         // A result sits right under the file, as "sent" does under its device; bare buttons get room.
         actions.Margin = new Thickness(0, status.Length > 0 ? -2 : 10, 0, 0);
         _view.Children.Add(actions);
+    }
+
+    /// <summary>Does something with what arrived and says how it went.</summary>
+    private void Try(IncomingTransfer offer, Action action, string done)
+    {
+        try
+        {
+            action();
+            _outcome = (offer.Session, done, true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("LocalSend: not " + done, ex);
+            _outcome = (offer.Session, "failed (see overlay.log)", false);
+        }
+        Build();
     }
 
     /// <summary>A received message: its text in a few scrolling lines, to copy or to keep as a file.</summary>
@@ -363,30 +415,15 @@ internal sealed class LocalSendTab : ICatTab
         _view.Children.Add(more);
 
         var saved = offer.Saved;
-        void Try(Action action, string done)
-        {
-            try
-            {
-                action();
-                _messageNote = (offer.Session, done, true);
-            }
-            catch (Exception ex)
-            {
-                Log.Error("LocalSend message not " + done, ex);
-                _messageNote = (offer.Session, "failed (see overlay.log)", false);
-            }
-            Build();
-        }
-
         var buttons = new List<UIElement>
         {
-            Button("copy", () => Try(() => Clipboard.SetDataObject(message, true), "copied ✓"), Ink),
+            Button("copy", () => Try(offer, () => Clipboard.SetDataObject(message, true), "copied ✓"), Ink),
             saved.Count == 0
-                ? Button("save .txt", () => Try(() => _receiver.SaveMessage(offer), "saved ✓"))
+                ? Button("save .txt", () => Try(offer, () => _receiver.SaveMessage(offer), "saved ✓"))
                 : Button("show", () => { LocalSendApp.ShowInFolder(saved[0]); Menu?.Hide(); }),
             Button("ok", _receiver.Dismiss),
         };
-        var note = _messageNote.Session == offer.Session ? _messageNote : default;
+        var note = _outcome.Session == offer.Session ? _outcome : default;
         var result = Text(note.Text ?? "", note.Good ? Good : Accent);
         var actions = Row(result, [.. buttons]);
         actions.Margin = new Thickness(0, 8, 0, 0);

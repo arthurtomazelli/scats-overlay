@@ -114,6 +114,9 @@ By default the cat only sends, and receiving is still done by the LocalSend app.
 
 - The menu comes up with each offer of files, to accept or decline; a saved file can be shown in its
   folder. Files go to the folder set in the LocalSend app, or Downloads, and nothing is replaced.
+  With several files there is `[save all]`.
+- A picture can be copied to the clipboard instead: it waits in a temporary folder, and is thrown
+  away unless you also save it.
 - A text message is shown right in the menu, to copy or to save as a `.txt`. Nothing is written
   unless you save it.
 - The LocalSend app has to be closed on this PC, since both use the same port (turn off its start

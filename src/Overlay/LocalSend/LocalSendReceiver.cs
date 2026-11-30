@@ -22,6 +22,7 @@ public sealed class IncomingTransfer
         public required long Size { get; init; }
         public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         public bool Started, Finished;
+        public string? Path; // where it is now, once it has arrived whole
     }
 
     internal readonly TaskCompletionSource<bool> Decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -49,7 +50,19 @@ public sealed class IncomingTransfer
     public IReadOnlyList<string> Saved { get { lock (Gate) return SavedPaths.ToList(); } }
     public bool Busy => State is IncomingState.Asking or IncomingState.Receiving;
 
-    public void Accept() => Decision.TrySetResult(true);
+    /// <summary>Accepted but not to be kept yet: the files wait in a temporary folder until saved.</summary>
+    public bool Held { get; internal set; }
+    /// <summary>Where the file at this position of <see cref="Files"/> is, once it has arrived.</summary>
+    public string? PathOf(int index) { lock (Gate) return Items[index].Path; }
+
+    public void Accept(bool hold = false)
+    {
+        lock (Gate)
+        {
+            if (State == IncomingState.Asking) Held = hold;
+        }
+        Decision.TrySetResult(true);
+    }
     public void Decline() => Decision.TrySetResult(false);
     public void Cancel() => Finish(IncomingState.Canceled);
 
@@ -81,6 +94,10 @@ public sealed class LocalSendReceiver : IDisposable
     private const long IdleLimitMs = 60_000;
     private static readonly IPAddress Group = IPAddress.Parse("224.0.0.167");
 
+    /// <summary>Held files wait here; whatever is left over from before is thrown away on start.</summary>
+    private static readonly string Holding = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "scats-overlay", "incoming");
+
     private readonly LocalSendClient _client;
     private readonly Func<string> _folder;
     private readonly object _gate = new();
@@ -91,6 +108,7 @@ public sealed class LocalSendReceiver : IDisposable
     {
         _client = client;
         _folder = folder;
+        DeleteFolder(Holding);
     }
 
     /// <summary>Something below changed. Raised from worker threads.</summary>
@@ -125,11 +143,52 @@ public sealed class LocalSendReceiver : IDisposable
 
     public void Dismiss()
     {
+        IncomingTransfer? gone = null;
         lock (_gate)
         {
-            if (Current is { Busy: false }) Current = null;
+            if (Current is { Busy: false }) (gone, Current) = (Current, null);
         }
+        Discard(gone);
         Changed?.Invoke();
+    }
+
+    /// <summary>Moves held files to the receive folder.</summary>
+    public void SaveHeld(IncomingTransfer offer)
+    {
+        if (!offer.Held || offer.Busy) return;
+        var folder = _folder();
+        Directory.CreateDirectory(folder);
+        var holding = offer.Folder;
+        lock (offer.Gate)
+        {
+            offer.SavedPaths.Clear();
+            foreach (var item in offer.Items)
+            {
+                if (item.Path is null) continue;
+                // Already moved if an earlier try stopped half way.
+                if (Path.GetDirectoryName(item.Path) == holding) item.Path = MoveToFree(item.Path, folder, item.Name);
+                offer.SavedPaths.Add(item.Path);
+            }
+            offer.Folder = folder;
+            offer.Held = false;
+        }
+        DeleteFolder(holding);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Held files nobody saved go away with their offer.</summary>
+    private static void Discard(IncomingTransfer? offer)
+    {
+        if (offer is { Held: true, Folder.Length: > 0 }) DeleteFolder(offer.Folder);
+    }
+
+    private static void DeleteFolder(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+        catch (Exception ex) { Log.Error("Could not delete " + folder, ex); }
     }
 
     public void Dispose() => Stop();
@@ -265,11 +324,13 @@ public sealed class LocalSendReceiver : IDisposable
             return (400, null);
         }
 
+        IncomingTransfer? replaced;
         lock (_gate)
         {
             if (Current is { Busy: true }) return (409, null);
-            Current = offer;
+            (replaced, Current) = (Current, offer);
         }
+        Discard(replaced);
         offer.Changed = () => Changed?.Invoke();
         if (offer.Message is not null)
         {
@@ -299,7 +360,7 @@ public sealed class LocalSendReceiver : IDisposable
         {
             if (offer.State != IncomingState.Asking) return (403, null);
             offer.State = IncomingState.Receiving;
-            offer.Folder = _folder();
+            offer.Folder = offer.Held ? Path.Combine(Holding, offer.Session) : _folder();
             offer.LastActivity = Environment.TickCount64;
         }
         Changed?.Invoke();
@@ -392,7 +453,8 @@ public sealed class LocalSendReceiver : IDisposable
 
             lock (offer.Gate)
             {
-                offer.SavedPaths.Add(MoveToFree(partial, offer.Folder, item.Name));
+                item.Path = MoveToFree(partial, offer.Folder, item.Name);
+                offer.SavedPaths.Add(item.Path);
                 partial = null;
                 item.Finished = true;
             }
