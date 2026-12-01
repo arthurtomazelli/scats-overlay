@@ -48,6 +48,7 @@ internal sealed class LocalSendTab : ICatTab
     public event Action? Attention;
 
     public string Title => "localsend";
+    public string Caption => "LocalSend";
     public bool Holds => _receiver.Current is { State: IncomingState.Asking };
     public FrameworkElement View => _view;
     private CatMenuWindow? Menu => Window.GetWindow(_view) as CatMenuWindow;
@@ -196,9 +197,13 @@ internal sealed class LocalSendTab : ICatTab
         _view.Children.Add(Section("send", ("add", Pick),
             _files.Count > 0 ? ("clear", () => { _files.Clear(); Build(); }) : null));
         if (_files.Count == 0) _view.Children.Add(Text("drop files on the cat", Dim));
-        foreach (var path in _files.Take(5))
-            _view.Children.Add(Row(Text(Path.GetFileName(path)), Button("x", () => { _files.Remove(path); Build(); })));
-        if (_files.Count > 5) _view.Children.Add(Text($"and {_files.Count - 5} more", Dim));
+        if (_files.Count > 0)
+        {
+            var picked = List(_view);
+            foreach (var path in _files.Take(5))
+                picked.Children.Add(ListRow(Row(Text(Path.GetFileName(path)), Remove(() => { _files.Remove(path); Build(); }))));
+            if (_files.Count > 5) picked.Children.Add(Text($"and {_files.Count - 5} more", Dim));
+        }
         if (_note.Length > 0) _view.Children.Add(Text(_note, Accent));
 
         _view.Children.Add(Section("devices", (_scanning ? "searching" : "refresh", () => _ = Scan())));
@@ -208,10 +213,20 @@ internal sealed class LocalSendTab : ICatTab
         var ordered = _devices.OrderBy(d => d.Value.Alias).ToList();
         for (int i = 0; i < ordered.Count; i++)
             list.Children.Add(DeviceRow(ordered[i].Key, ordered[i].Value, last: i == ordered.Count - 1));
-        _view.Children.Add(new ScrollViewer
+        var devices = new ScrollViewer
         {
             MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Focusable = false,
-        });
+        };
+        // With the XP skin an empty box would only be noise.
+        if (!Xp) _view.Children.Add(devices);
+        else if (_devices.Count > 0) _view.Children.Add(XpSkin.SelectionBox(devices));
+    }
+
+    /// <summary>With the XP skin, rows are one height whether or not a button sits in them.</summary>
+    private static T ListRow<T>(T row) where T : FrameworkElement
+    {
+        if (Xp) row.MinHeight = XpSkin.RowHeight;
+        return row;
     }
 
     private void BuildState()
@@ -234,11 +249,17 @@ internal sealed class LocalSendTab : ICatTab
             wrong = !LocalSendApp.IsRunning;
             state = wrong ? "○ not receiving" : "● the app receives";
         }
-        _view.Children.Add(Row(Text(LocalSendApp.Alias, size: 13), Button("folder", Folder)));
+        var alias = Text(LocalSendApp.Alias, size: 13);
+        if (Xp) alias.FontWeight = FontWeights.Bold;
+        _view.Children.Add(Row(alias, Button("folder", Folder)));
         var line = Text(state, wrong ? Accent : Dim);
         // The app can't start its server while the cat holds the port, so no shortcut to it then.
         if (!_receiver.On && LocalSendApp.IsInstalled)
-            _view.Children.Add(Row(line, Button("open app", () => { LocalSendApp.Open(); Menu?.Hide(); })));
+        {
+            var shortcut = Row(line, Button("open app", () => { LocalSendApp.Open(); Menu?.Hide(); }));
+            if (Xp) shortcut.Margin = new Thickness(0, 6, 0, 0);
+            _view.Children.Add(shortcut);
+        }
         else _view.Children.Add(line);
     }
 
@@ -254,15 +275,22 @@ internal sealed class LocalSendTab : ICatTab
             return;
         }
 
-        // The files as branches under the sender, like the devices below.
+        // The files as branches under the sender, like the devices below; with the XP skin, a list box.
+        Panel? listed = null;
         void Branch(string name, bool last, params UIElement[] right)
         {
+            listed ??= List(_view);
+            if (Xp)
+            {
+                listed.Children.Add(ListRow(Row(Text(name), right)));
+                return;
+            }
             var branch = Text(last ? "└─ " : "├─ ", Dim);
             var row = Row(Text(name), right);
             DockPanel.SetDock(branch, Dock.Left);
             row.Children.Insert(0, branch);
             row.Margin = new Thickness(0, 2, 0, 2);
-            _view.Children.Add(row);
+            listed.Children.Add(row);
         }
 
         var files = offer.Files;
@@ -304,12 +332,13 @@ internal sealed class LocalSendTab : ICatTab
             if (right.Count == 0 && !done) right.Add(Text(Size(files[i].Size), Dim));
             Branch(path is null ? files[i].Name : Path.GetFileName(path), i == files.Count - 1, [.. right]);
         }
-        if (files.Count > shown) _view.Children.Add(Text($"└─ and {files.Count - shown} more ({Size(offer.Total)} in all)", Dim));
+        if (files.Count > shown)
+            (listed ?? _view).Children.Add(Text($"{(Xp ? "" : "└─ ")}and {files.Count - shown} more ({Size(offer.Total)} in all)", Dim));
 
         if (offer.State == IncomingState.Receiving)
         {
-            var bar = Text(Bar(offer.Progress), Info);
-            bar.Margin = new Thickness(22, 8, 0, 0);
+            var bar = Progress(offer.Progress, Info);
+            bar.Margin = Xp ? new Thickness(0, 8, 0, 0) : new Thickness(22, 8, 0, 0);
             _view.Children.Add(bar);
         }
 
@@ -326,6 +355,8 @@ internal sealed class LocalSendTab : ICatTab
                 buttons.Add(Button("decline", () => { if (Ready()) offer.Decline(); }));
                 break;
             case IncomingState.Receiving:
+                // The XP bar carries no number of its own.
+                if (Xp) (status, good) = ($"receiving… {(int)(offer.Progress * 100)}%", true);
                 buttons.Add(Button("cancel", offer.Cancel));
                 break;
             default:
@@ -346,9 +377,9 @@ internal sealed class LocalSendTab : ICatTab
         var result = Text(status, good ? Good : Accent);
         result.TextWrapping = TextWrapping.Wrap;
         var actions = Row(result, [.. buttons]);
-        result.Margin = new Thickness(22, 0, 8, 0); // under the file names, past their branch
+        result.Margin = new Thickness(Xp ? 0 : 22, 0, 8, 0); // under the file names, past their branch
         // A result sits right under the file, as "sent" does under its device; bare buttons get room.
-        actions.Margin = new Thickness(0, status.Length > 0 ? -2 : 10, 0, 0);
+        actions.Margin = new Thickness(0, Xp ? 6 : status.Length > 0 ? -2 : 10, 0, 0);
         _view.Children.Add(actions);
     }
 
@@ -388,7 +419,7 @@ internal sealed class LocalSendTab : ICatTab
         // A pixel or two left over from rounding isn't "more".
         const double slack = 3;
         var more = Text("▼ scroll for more", Dim, 11);
-        more.Margin = new Thickness(21, 2, 0, 0);
+        more.Margin = new Thickness(Xp ? XpSkin.Inset : 21, 2, 0, 0);
         scroll.ScrollChanged += (_, _) =>
         {
             _messageScroll = (offer.Session, scroll.VerticalOffset);
@@ -406,7 +437,7 @@ internal sealed class LocalSendTab : ICatTab
         // The page is redrawn when anything changes; stay where the reading was.
         if (_messageScroll.Session == offer.Session) scroll.ScrollToVerticalOffset(_messageScroll.Offset);
         // The line stands where the list's branches have theirs, and the text where the names are.
-        _view.Children.Add(new Border
+        _view.Children.Add(Xp ? XpSkin.Box(scroll) : new Border
         {
             BorderBrush = Dim, BorderThickness = new Thickness(1, 0, 0, 0),
             Margin = new Thickness(3, 0, 0, 0), Padding = new Thickness(17, 0, 0, 0),
@@ -436,30 +467,44 @@ internal sealed class LocalSendTab : ICatTab
         var rows = new StackPanel();
         var name = Text(device.Alias, size: 13);
         var branch = Text(last ? "└─ " : "├─ ", Dim);
-        var first = Row(name, Text("  " + (device.Model.Length > 0 ? device.Model : device.Type), Dim, 11));
-        DockPanel.SetDock(branch, Dock.Left);
-        first.Children.Insert(0, branch);
-        rows.Children.Add(first);
+        var model = Text("  " + (device.Model.Length > 0 ? device.Model : device.Type), Dim, 11);
+        var first = Row(name, model);
+        if (!Xp)
+        {
+            DockPanel.SetDock(branch, Dock.Left);
+            first.Children.Insert(0, branch);
+        }
+        rows.Children.Add(ListRow(first));
+        // What turns white when the XP skin highlights the row.
+        var lit = new List<TextBlock> { name, model };
 
         if (_transfers.TryGetValue(key, out var transfer))
         {
-            var indent = new Thickness(22, 0, 0, 0);
+            var indent = new Thickness(Xp ? 0 : 22, 0, 0, 0);
             bool waiting = !transfer.Done && transfer.Progress == 0;
-            var text = Text(transfer.Done || waiting ? transfer.Status : Bar(transfer.Progress),
+            bool bar = !transfer.Done && !waiting;
+            // With the XP skin the bar has a line of its own, above the words and the button.
+            if (Xp && bar) rows.Children.Add(XpSkin.Progress(transfer.Progress));
+            var text = Text(!bar || Xp ? transfer.Status : Bar(transfer.Progress),
                 !transfer.Done ? Info : transfer.Succeeded ? Good : Accent);
+            lit.Add(text);
             var status = transfer.Done ? Row(text) : Row(text, Button("cancel", transfer.Cancel.Cancel));
-            status.Margin = indent;
-            rows.Children.Add(status);
+            status.Margin = Xp && !transfer.Done ? new Thickness(0, 4, 0, 2) : indent;
+            rows.Children.Add(ListRow(status));
         }
 
         var row = new Border
         {
-            Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(0, 2, 0, 2),
+            Background = System.Windows.Media.Brushes.Transparent, Padding = Xp ? default : new Thickness(0, 2, 0, 2),
             Cursor = Cursors.Hand, Child = rows,
             ToolTip = (_files.Count == 0 ? "Click to choose files and send" : "Click to send") + $" ({device.Address})",
         };
-        row.MouseEnter += (_, _) => name.Foreground = Info;
-        row.MouseLeave += (_, _) => name.Foreground = Ink;
+        if (Xp) XpSkin.Highlight(row, lit);
+        else
+        {
+            row.MouseEnter += (_, _) => name.Foreground = Info;
+            row.MouseLeave += (_, _) => name.Foreground = Ink;
+        }
         row.MouseLeftButtonUp += (_, _) => Send(key);
         return row;
     }

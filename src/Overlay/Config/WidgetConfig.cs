@@ -99,6 +99,8 @@ public sealed class CatConfig
     public string LightColor { get; set; } = "#E6E6E6";
     /// <summary>Monospace font for the thought bubble.</summary>
     public string BubbleFont { get; set; } = "Cascadia Mono, Consolas";
+    /// <summary>The look of the thought bubble and the cat menu: "default", or "xp" (Windows XP style).</summary>
+    public string Skin { get; set; } = "default";
     /// <summary>Stay above app windows (it only covers a small strip just above the taskbar).</summary>
     public bool Topmost { get; set; } = true;
     public int Fps { get; set; } = 8;

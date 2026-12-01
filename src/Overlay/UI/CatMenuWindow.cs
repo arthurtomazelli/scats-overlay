@@ -14,6 +14,8 @@ namespace Overlay.UI;
 internal interface ICatTab
 {
     string Title { get; }
+    /// <summary>Its name in the XP skin's title bar.</summary>
+    string Caption { get; }
     FrameworkElement View { get; }
     /// <summary>Something is waiting for an answer here: the menu stays up when focus moves on.</summary>
     bool Holds { get; }
@@ -52,26 +54,12 @@ internal sealed class CatMenuWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Topmost = true;
-        Width = 330;
         SizeToContent = SizeToContent.Height;
         Left = Top = -32000;
         Title = "Overlay cat menu";
         FontSize = 12;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        var body = new DockPanel();
-        DockPanel.SetDock(top, Dock.Top);
-        body.Children.Add(top);
-        body.Children.Add(_page);
-        _box.Child = body;
-        Content = _box;
-
-        _closeSlot = new ContentControl { Focusable = false };
-        DockPanel.SetDock(_closeSlot, Dock.Right);
-        top.Children.Add(_closeSlot);
-        top.Children.Add(_header);
 
         SourceInitialized += (_, _) =>
         {
@@ -93,7 +81,39 @@ internal sealed class CatMenuWindow : Window
         Restyle();
     }
 
-    private readonly ContentControl _closeSlot;
+    private TextBlock? _caption;
+
+    /// <summary>The pixel box around the tabs and the page, or the XP skin's window.</summary>
+    private void Frame()
+    {
+        // The pieces that outlive a frame leave the old one first.
+        (_header.Parent as Panel)?.Children.Remove(_header);
+        if (_header.Parent is Decorator tabsHolder) tabsHolder.Child = null;
+        (_page.Parent as Panel)?.Children.Remove(_page);
+        if (_page.Parent is Decorator pageHolder) pageHolder.Child = null;
+        _box.Child = null;
+
+        Width = CatStyle.Xp ? 340 : 330;
+        _caption = null;
+        if (CatStyle.Xp)
+        {
+            _caption = XpSkin.Caption();
+            Content = XpSkin.Window(_caption, Hide, _header, _page);
+            return;
+        }
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var body = new DockPanel();
+        DockPanel.SetDock(top, Dock.Top);
+        body.Children.Add(top);
+        var close = (TextBlock)CatStyle.Button("x", Hide);
+        close.FontSize = 13; // the title's size, so the two sit on one line
+        DockPanel.SetDock(close, Dock.Right);
+        top.Children.Add(close);
+        top.Children.Add(_header);
+        body.Children.Add(_page);
+        _box.Child = body;
+        Content = _box;
+    }
 
     /// <summary>Takes the cat's current font and color; they can change while we're hidden.</summary>
     private void Restyle()
@@ -101,9 +121,7 @@ internal sealed class CatMenuWindow : Window
         CatStyle.Apply(_cfg());
         FontFamily = CatStyle.Font;
         Foreground = CatStyle.Ink;
-        var close = CatStyle.Button("x", Hide);
-        close.FontSize = 13; // the title's size, so the two sit on one line
-        _closeSlot.Content = close;
+        Frame();
         _box.InvalidateVisual();
         Select(_tab);
     }
@@ -160,11 +178,18 @@ internal sealed class CatMenuWindow : Window
     {
         _tab = index;
         _header.Children.Clear();
+        _cursor = null;
+        if (_caption is not null) _caption.Text = _tabs[index].Caption;
         for (int i = 0; i < _tabs.Count; i++)
         {
             int target = i;
             // The chosen tab reads like what the cat types in its bubble.
             bool chosen = i == _tab;
+            if (CatStyle.Xp)
+            {
+                _header.Children.Add(XpSkin.Tab(_tabs[i].Title, chosen, () => { Select(target); _tabs[target].Shown(); }));
+                continue;
+            }
             var label = CatStyle.Text(chosen ? $"> {_tabs[i].Title}" : _tabs[i].Title, chosen ? CatStyle.Ink : CatStyle.Dim, 13);
             label.FontWeight = FontWeights.SemiBold;
             label.Margin = new Thickness(0, 0, chosen ? 0 : 12, 0);

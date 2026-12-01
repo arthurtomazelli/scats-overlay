@@ -316,6 +316,7 @@ public sealed class CatView : FrameworkElement
     private Brush[] _brushes = [];
     private Brush _bubbleText = Brushes.White, _bubbleLine = Brushes.Gray;
     private Typeface _typeface = new("Consolas");
+    private bool _xp;
     private double _px = BasePixelDip; // block size in DIPs, snapped to whole device pixels
     private double _sleepPx = BasePixelDip * SleepScale;
     private double _pixelsPerDip = 1;
@@ -505,13 +506,15 @@ public sealed class CatView : FrameworkElement
     {
         _pixelsPerDip = pixelsPerDip;
         _thoughts = cfg.Thoughts;
+        _xp = XpSkin.Is(cfg);
         if (!_thoughts) _phrase = null;
         _px = Snap(BasePixelDip * Math.Clamp(cfg.Scale, 0.4, 6));
         _sleepPx = Snap(_px * SleepScale);
 
         SetTint(tint);
 
-        _typeface = new Typeface(new FontFamily(cfg.BubbleFont), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        _typeface = new Typeface(_xp ? XpSkin.Font : new FontFamily(cfg.BubbleFont), FontStyles.Normal,
+            _xp ? FontWeights.Normal : FontWeights.SemiBold, FontStretches.Normal);
         _fontSize = Math.Round(_px * 1.6);
         var probe = Text("M");
         _charW = probe.WidthIncludingTrailingWhitespace;
@@ -784,6 +787,12 @@ public sealed class CatView : FrameworkElement
     {
         double fade = _holdFrames < 0 ? 1 + _holdFrames / (double)FadeFrames : 1;
         dc.PushOpacity(Math.Clamp(fade, 0, 1));
+        if (_xp)
+        {
+            DrawXpBubble(dc, phrase);
+            dc.Pop();
+            return;
+        }
 
         double x = LeftMargin + BubbleLeftCol * _px, w = BubbleWidth(phrase), h = _bubbleH, t = _line;
         // Pixel-style box: four edges with the corners notched out.
@@ -812,9 +821,28 @@ public sealed class CatView : FrameworkElement
         dc.Pop();
     }
 
+    /// <summary>The same thought as a yellow XP tooltip, with round dots and a text caret.</summary>
+    private void DrawXpBubble(DrawingContext dc, string phrase)
+    {
+        double x = LeftMargin + BubbleLeftCol * _px, w = BubbleWidth(phrase), h = _bubbleH, t = Snap(1);
+        var pen = new Pen(Brushes.Black, t);
+        dc.DrawRoundedRectangle(XpSkin.Tooltip, pen, new Rect(x + t / 2, t / 2, w - t, h - t), _px, _px);
+
+        double big = Snap(_px * 0.5), small = Snap(_px * 0.3);
+        dc.DrawEllipse(XpSkin.Tooltip, pen, new Point(x + _px * 1.4, h + Snap(_px * 0.7)), big, small * 1.3);
+        dc.DrawEllipse(XpSkin.Tooltip, pen, new Point(x + _px * 0.5, h + Snap(_px * 1.55)), small, small);
+
+        var text = Text(phrase[.._typed]);
+        double tx = x + _line + _pad, ty = (h - text.Height) / 2;
+        dc.DrawText(text, new Point(tx, ty));
+        if (_typed < phrase.Length || _frame / 3 % 2 == 0)
+            dc.DrawRectangle(Brushes.Black, null,
+                new Rect(tx + text.WidthIncludingTrailingWhitespace + t, ty + text.Height * 0.1, t, Snap(text.Height * 0.8)));
+    }
+
     /// <summary>Box width for the finished phrase: text, room for the cursor, padding and borders.</summary>
     private double BubbleWidth(string phrase) =>
-        Snap(Text(Prompt + phrase).WidthIncludingTrailingWhitespace + _charW * 1.6 + 2 * (_pad + _line));
+        Snap(Text((_xp ? "" : Prompt) + phrase).WidthIncludingTrailingWhitespace + _charW * 1.6 + 2 * (_pad + _line));
 
     /// <summary>A tail block; where it lies against the body, a thin seam keeps the two apart.</summary>
     private void TailBlock(DrawingContext dc, string[] silhouette, int r, int c)
@@ -840,7 +868,7 @@ public sealed class CatView : FrameworkElement
     private double Snap(double dip) => Math.Max(1, Math.Round(dip * _pixelsPerDip)) / _pixelsPerDip;
 
     private FormattedText Text(string s) =>
-        new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, _fontSize, _bubbleText, _pixelsPerDip);
+        new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, _fontSize, _xp ? Brushes.Black : _bubbleText, _pixelsPerDip);
 
     private static Brush Freeze(SolidColorBrush b)
     {

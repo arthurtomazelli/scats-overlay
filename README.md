@@ -96,6 +96,7 @@ The task points at the Release build in this repo. Pass `-ExePath` to point it s
 | `cat.awakeMinutes`, `cat.napMinutes` | Nap timing ranges `[min, max]` |
 | `cat.avoidFullscreen`, `cat.runBetweenScreens` | Screen hopping around fullscreen apps |
 | `cat.thoughts`, `cat.clickReactions`, `cat.moods` | Thought bubble, squish on click, CPU-driven mood |
+| `cat.skin` | Look of the thought bubble and the cat menu: `"default"` or `"xp"` (Windows XP style) |
 | `cat.peekOverPopups` | Peek over notifications and flyouts that cover it |
 | `cat.flip` | Mirror it and sit it at the left end of the taskbar |
 | `cat.kitten.enabled`, `cat.kitten.scale` | The kitten, and its size (0.5 by default) |

@@ -269,6 +269,8 @@ public sealed class SettingsWindow : Window
         p.Children.Add(Check("Stay above windows", c.Topmost, v => c.Topmost = v));
 
         p.Children.Add(Header("Look"));
+        p.Children.Add(Row("Skin", Combo(["default", "xp"], c.Skin, v => c.Skin = v)));
+        p.Children.Add(Hint("For the thought bubble and the LocalSend menu."));
         p.Children.Add(Row("Size", SliderBox(0.5, 3, c.Scale, 0.1, v => $"{v:0.0}×", v => c.Scale = v)));
         p.Children.Add(Check("Mirror (sit at the left end of the taskbar)", c.Flip, v => c.Flip = v));
         p.Children.Add(Row("From the edge (px)", NumberBox(c.OffsetX, v => c.OffsetX = v)));
