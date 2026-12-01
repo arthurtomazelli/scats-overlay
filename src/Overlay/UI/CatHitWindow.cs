@@ -68,7 +68,8 @@ internal sealed class CatHitWindow : Window
 
     private void Follow()
     {
-        if (Cat.Seated is not { } seat)
+        // Nor under a popup: a click there is meant for the popup.
+        if (Cat.UnderPopup || Cat.Seated is not { } seat)
         {
             WindowPlacement.MoveTo(_hwnd, -32000, -32000);
             return;

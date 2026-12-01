@@ -100,7 +100,7 @@ public sealed class KittenWindow : CatPopupWindow
 
     private void Tick()
     {
-        if (++_frames % ReassertTopmostEveryNFrames == 0) ApplyZOrder();
+        if (++_frames % ReassertTopmostEveryNFrames == 0 && !UnderPopup) ApplyZOrder();
         if (Mom.CurrentColor != _tint)
         {
             _tint = Mom.CurrentColor;

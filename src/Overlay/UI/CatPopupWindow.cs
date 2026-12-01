@@ -40,6 +40,14 @@ public abstract class CatPopupWindow : Window
     /// <summary>Height of the peeking pose above the edge its paws rest on, in DIPs.</summary>
     protected double PeekingHeight => (CatView.PeekEdgeRow + 1) * _cat.BlockSize;
 
+    /// <summary>
+    /// A popup is over its spot and it stays on the floor under it (leaning away, or about to):
+    /// it mustn't climb back to the top then, or it would end up over the popup.
+    /// </summary>
+    public bool UnderPopup => !IsPeeking && (_leaning || _cardOver);
+
+    private bool _cardOver; // a popup's card (not just its see-through margin) is over the spot
+
     /// <summary>It has just started something the kitten may need to react to.</summary>
     protected virtual void OnMoved() { }
 
@@ -105,6 +113,7 @@ public abstract class CatPopupWindow : Window
     /// </summary>
     protected void UpdatePeek()
     {
+        _cardOver = false;
         // A sleeping cat ignores popups (no peeking, no leaning): only a hover wakes it.
         bool allowed = _cfg.PeekOverPopups && _cfg.Topmost && IsVisible && !PopupsBlocked
             && !_cfg.Pose.Equals("sleep", StringComparison.OrdinalIgnoreCase);
@@ -145,8 +154,12 @@ public abstract class CatPopupWindow : Window
         var card = Card(bounds, inset);
         if (!card.IntersectsWith(body) || !PopupWindows.IsPopupSized(card, Screens.ByName(ScreenName).Bounds)
             || PeekHeight(card.Top) <= 0) // low enough that its head is already above it
+        {
             _coveredSince = now;
-        else if (now - _coveredSince >= PeekDelayMs)
+            return;
+        }
+        _cardOver = true;
+        if (now - _coveredSince >= PeekDelayMs)
         {
             // Only part of it under the card: it stays on the floor and leans away from the card,
             // rather than sliding over to peek over the top.

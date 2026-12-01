@@ -349,7 +349,7 @@ public sealed class CatWindow : CatPopupWindow
         if (!_away) UpdateTone();
         _cat.Step();
         // Other topmost windows (and Explorer restarts) can push us down; quietly climb back.
-        if (++_frames % ReassertTopmostEveryNFrames == 0) ApplyZOrder();
+        if (++_frames % ReassertTopmostEveryNFrames == 0 && !UnderPopup) ApplyZOrder();
     }
 
     /// <summary>
