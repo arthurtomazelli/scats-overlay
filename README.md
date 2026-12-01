@@ -111,6 +111,8 @@ to send them. No original timestamps are sent, so the files arrive dated with th
 While the menu is open the cat stays awake and doesn't show thoughts, and keeps looking for
 devices, so one that opens LocalSend later appears by itself.
 
+Ctrl+click only pats it: it squishes (with `cat.clickReactions` on) and the menu stays shut.
+
 Right-click the cat to tuck it down out of the way, with only its head and paws above the taskbar;
 right-click again to sit it back up. It starts sitting again after a restart.
 

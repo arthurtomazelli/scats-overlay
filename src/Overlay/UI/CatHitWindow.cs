@@ -20,6 +20,12 @@ internal sealed class CatHitWindow : Window
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
 
+    private const int VK_CONTROL = 0x11;
+
+    // This window never has the keyboard, so WPF's own modifier state would be stale.
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private IntPtr _hwnd;
 
@@ -39,7 +45,11 @@ internal sealed class CatHitWindow : Window
         Left = Top = -32000;
         Title = "Overlay cat menu spot";
         Cursor = System.Windows.Input.Cursors.Hand;
-        MouseLeftButtonUp += (_, _) => clicked(Cat);
+        MouseLeftButtonUp += (_, _) =>
+        {
+            // With Ctrl it's only a pat: the cat squishes (it sees every click) and no menu opens.
+            if (GetAsyncKeyState(VK_CONTROL) >= 0) clicked(Cat);
+        };
         MouseRightButtonUp += (_, _) => rightClicked(Cat);
 
         SourceInitialized += (_, _) =>
