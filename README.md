@@ -108,7 +108,8 @@ Off by default. With `cat.localSend.enabled` (settings window, Cat tab), clickin
 small menu with a [LocalSend](https://localsend.org) page, drawn like its thought bubble. It lists
 the devices found on your local network: drop files on the cat (or use `[add]`), then click a device
 to send them. No original timestamps are sent, so the files arrive dated with the time of transfer.
-While the menu is open the cat stays awake and doesn't show thoughts.
+While the menu is open the cat stays awake and doesn't show thoughts, and keeps looking for
+devices, so one that opens LocalSend later appears by itself.
 
 Right-click the cat to tuck it down out of the way, with only its head and paws above the taskbar;
 right-click again to sit it back up. It starts sitting again after a restart.

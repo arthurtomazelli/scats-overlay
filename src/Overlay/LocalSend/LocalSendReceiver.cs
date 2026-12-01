@@ -193,6 +193,77 @@ public sealed class LocalSendReceiver : IDisposable
 
     public void Dispose() => Stop();
 
+    // --- who's around -----------------------------------------------------------------------
+
+    /// <summary>A device made itself known (it just opened or looked around). Raised from worker threads.</summary>
+    public event Action<LocalSendDevice>? Seen;
+
+    private readonly Dictionary<IPAddress, long> _noticed = [];
+
+    /// <summary>
+    /// Asks a device that showed up who it is. Not again for a while: two cats would otherwise keep
+    /// answering each other.
+    /// </summary>
+    private async Task Notice(IPAddress from, int port, bool https, CancellationToken cancel)
+    {
+        lock (_noticed)
+        {
+            long now = Environment.TickCount64;
+            if (_noticed.TryGetValue(from, out var when) && now - when < 10_000) return;
+            if (_noticed.Count > 256) _noticed.Clear();
+            _noticed[from] = now;
+        }
+        try
+        {
+            if (await _client.Register(from.ToString(), port, https, cancel) is { } device) Seen?.Invoke(device);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>The port and protocol a device says it listens on.</summary>
+    private static (int Port, bool Https) Reachable(JsonElement info, int fallback)
+    {
+        int port = info.TryGetProperty("port", out var p) && p.ValueKind == JsonValueKind.Number
+            && p.TryGetInt32(out var value) && value is > 0 and < 65536 ? value : fallback;
+        bool https = !info.TryGetProperty("protocol", out var protocol)
+            || protocol.ValueKind != JsonValueKind.String || protocol.GetString() != "http";
+        return (port, https);
+    }
+
+    private static async Task<byte[]?> ReadJson(HttpRequest request, CancellationToken cancel)
+    {
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        reading.CancelAfter(15_000);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int n;
+        while ((n = await request.Body.ReadAsync(chunk, reading.Token)) > 0)
+        {
+            if (buffer.Length + n > MaxJson) return null;
+            buffer.Write(chunk, 0, n);
+        }
+        return buffer.ToArray();
+    }
+
+    /// <summary>A device looking around asked who we are: that also tells us it is there.</summary>
+    private async Task<(int, object?)> Registered(HttpRequest request, IPAddress from, int port, CancellationToken cancel)
+    {
+        if (await ReadJson(request, cancel) is { } json)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    var (theirPort, https) = Reachable(doc.RootElement, port);
+                    _ = Notice(from, theirPort, https, cancel);
+                }
+            }
+            catch (JsonException) { }
+        }
+        return (200, _client.Info(port));
+    }
+
     // --- listening --------------------------------------------------------------------------
 
     private async Task Run(int port, CancellationToken cancel)
@@ -287,7 +358,7 @@ public sealed class LocalSendReceiver : IDisposable
         return (request.Method, parts[1]) switch
         {
             ("GET", "info") => (200, _client.Info(port)),
-            ("POST", "register") => (200, _client.Info(port)),
+            ("POST", "register") => await Registered(request, from, port, cancel),
             ("POST", "prepare-upload") => await Offer(request, stream, from, cancel),
             ("POST", "upload") => await Upload(request, from, cancel),
             ("POST", "cancel") => CancelFrom(request, from),
@@ -306,19 +377,10 @@ public sealed class LocalSendReceiver : IDisposable
 
     private async Task<(int, object?)> Offer(HttpRequest request, Stream stream, IPAddress from, CancellationToken cancel)
     {
-        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        reading.CancelAfter(15_000);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
-        int n;
-        while ((n = await request.Body.ReadAsync(chunk, reading.Token)) > 0)
-        {
-            if (buffer.Length + n > MaxJson) return (413, null);
-            buffer.Write(chunk, 0, n);
-        }
+        if (await ReadJson(request, cancel) is not { } json) return (413, null);
 
         IncomingTransfer offer;
-        try { offer = Parse(buffer.ToArray(), from); }
+        try { offer = Parse(json, from); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
             return (400, null);
@@ -583,10 +645,8 @@ public sealed class LocalSendReceiver : IDisposable
                     if (answered.Count > 256) answered.Clear();
                     answered[from] = Environment.TickCount64;
 
-                    int theirPort = root.TryGetProperty("port", out var p) && p.TryGetInt32(out var value)
-                        && value is > 0 and < 65536 ? value : port;
-                    bool https = !root.TryGetProperty("protocol", out var protocol) || protocol.GetString() != "http";
-                    _ = _client.Register(from.ToString(), theirPort, https, cancel);
+                    var (theirPort, https) = Reachable(root, port);
+                    _ = Notice(from, theirPort, https, cancel);
                     foreach (var address in own) await Announce(udp, address, port, asking: false, cancel);
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidOperationException or SocketException) { }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Overlay.LocalSend;
 using static Overlay.UI.CatStyle;
 
@@ -34,7 +35,9 @@ internal sealed class LocalSendTab : ICatTab
     private readonly Dictionary<string, LocalSendDevice> _devices = [];
     private readonly Dictionary<string, Transfer> _transfers = [];
     private string _note = "";
-    private bool _scanning;
+    private bool _scanning, _searching; // _searching: a scan someone is waiting on, so it says so
+    private HashSet<string>? _found;     // who has answered the scan under way
+    private readonly DispatcherTimer _again = new() { Interval = TimeSpan.FromSeconds(4) };
 
     public LocalSendTab(LocalSendClient client, LocalSendReceiver receiver, Func<int> port)
     {
@@ -42,6 +45,13 @@ internal sealed class LocalSendTab : ICatTab
         _receiver = receiver;
         _port = port;
         receiver.Changed += () => _view.Dispatcher.BeginInvoke(ReceiverChanged);
+        receiver.Seen += device => _view.Dispatcher.BeginInvoke(() => Found(device));
+        // While the menu is up it keeps looking, so a phone that opens later just appears.
+        _again.Tick += (_, _) =>
+        {
+            if (Menu is { IsVisible: true }) _ = Scan(quiet: true);
+            else _again.Stop();
+        };
     }
 
     /// <summary>An offer arrived or ended: the menu should come up.</summary>
@@ -57,6 +67,16 @@ internal sealed class LocalSendTab : ICatTab
     {
         Build();
         _ = Scan();
+        _again.Start();
+    }
+
+    private void Found(LocalSendDevice device)
+    {
+        var key = Key(device);
+        _found?.Add(key);
+        if (_devices.TryGetValue(key, out var known) && known == device) return;
+        _devices[key] = device;
+        if (Menu is { IsVisible: true }) Build();
     }
 
     private void ReceiverChanged()
@@ -114,36 +134,41 @@ internal sealed class LocalSendTab : ICatTab
         }
     }
 
-    private async Task Scan()
+    private async Task Scan(bool quiet = false)
     {
+        if (!quiet)
+        {
+            _searching = true;
+            Build();
+        }
         if (_scanning) return;
         _scanning = true;
-        var found = new HashSet<string>();
-        Build();
+        var found = _found = [];
         try
         {
             var dispatcher = _view.Dispatcher;
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await Task.Run(() => _client.ScanAsync(_port(), device => dispatcher.BeginInvoke(() =>
-            {
-                var key = Key(device);
-                found.Add(key);
-                _devices[key] = device;
-                Build();
-            }), limit.Token));
+            await Task.Run(() => _client.ScanAsync(_port(), device => dispatcher.BeginInvoke(() => Found(device)), limit.Token));
             // Queued behind the last "found" callbacks, so the list of who answered is complete.
             await dispatcher.InvokeAsync(() =>
             {
                 // Whoever didn't answer this time is gone, unless a transfer to it is under way.
-                foreach (var key in _devices.Keys.Where(k => !found.Contains(k) && !_transfers.ContainsKey(k)).ToList())
-                    _devices.Remove(key);
+                var gone = _devices.Keys.Where(k => !found.Contains(k) && !_transfers.ContainsKey(k)).ToList();
+                foreach (var key in gone) _devices.Remove(key);
+                if (gone.Count > 0 && !_searching) Build();
             });
         }
         catch (Exception ex) { Log.Error("LocalSend scan failed", ex); }
         finally
         {
             _scanning = false;
-            Build();
+            _found = null;
+            // A quiet scan redraws only when the list changes, so nothing jumps under the mouse.
+            if (_searching)
+            {
+                _searching = false;
+                Build();
+            }
         }
     }
 
@@ -214,9 +239,9 @@ internal sealed class LocalSendTab : ICatTab
         }
         if (_note.Length > 0) _view.Children.Add(Text(_note, Accent));
 
-        _view.Children.Add(Section("devices", (_scanning ? "searching" : "refresh", () => _ = Scan())));
+        _view.Children.Add(Section("devices", (_searching ? "searching" : "refresh", () => _ = Scan())));
         if (_devices.Count == 0)
-            _view.Children.Add(Text(_scanning ? "sniffing around..." : "none. open LocalSend over there.", Dim));
+            _view.Children.Add(Text(_searching ? "sniffing around..." : "none. open LocalSend over there.", Dim));
         var list = new StackPanel();
         var ordered = _devices.OrderBy(d => d.Value.Alias).ToList();
         for (int i = 0; i < ordered.Count; i++)
