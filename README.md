@@ -78,6 +78,11 @@ live. The menu also has edit/reload config.json, dump sensors, preview the game 
 
 The task points at the Release build in this repo. Pass `-ExePath` to point it somewhere else.
 
+## Update
+
+**Update and restart** (settings window, Advanced tab) pulls the latest version, rebuilds and starts
+the widget again. `update.cmd` does the same by hand.
+
 ## Configuration
 
 `config.json` is created next to the exe on first run. Highlights:

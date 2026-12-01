@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -299,7 +301,51 @@ public sealed class SettingsWindow : Window
         p.Children.Add(Check("Software rendering (lowest GPU use)", _cfg.SoftwareRendering, v => _cfg.SoftwareRendering = v));
         p.Children.Add(Check("Tray icon", _cfg.TrayIcon, v => _cfg.TrayIcon = v));
         p.Children.Add(Hint("Without the tray icon this window can only be reached by editing config.json."));
+
+        // Only when running from a clone of the repository: that is what gets updated.
+        if (FindUpdater() is { } updater)
+        {
+            p.Children.Add(Header("Update"));
+            var update = new Button
+            {
+                Content = "Update and restart", Padding = new Thickness(10, 3, 10, 3),
+                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6),
+            };
+            update.Click += (_, _) => Update(updater);
+            p.Children.Add(update);
+            p.Children.Add(Hint("Gets the latest version from git, rebuilds and starts again. Needs git and the .NET SDK."));
+        }
         return Scroll(p);
+    }
+
+    // --- updating --------------------------------------------------------------------------
+
+    private static string? FindUpdater()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var file = Path.Combine(dir.FullName, "update.cmd");
+            if (File.Exists(file)) return file;
+        }
+        return null;
+    }
+
+    private void Update(string updater)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "closing-for-update.txt"), "");
+            // Through Explorer, so git and the build run without this process's admin rights.
+            Process.Start("explorer.exe", $"\"{updater}\"");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not start the update", ex);
+            MessageBox.Show(this, "Could not start the update (see overlay.log).", "Overlay settings");
+            return;
+        }
+        Close(); // saves what's pending
+        Application.Current.Shutdown();
     }
 
     // --- building blocks -------------------------------------------------------------------
