@@ -71,7 +71,7 @@ public abstract class CatPopupWindow : Window
     // down on its own if the popup vanishes on the way (or leaves any other way). Down on the
     // taskbar it stays in the pose a moment after the popup is gone, then gets up and sits.
 
-    protected enum PeekPhase { None, Rising, Up, Landed, Falling, GettingUp, Jumping }
+    protected enum PeekPhase { None, Rising, Up, Landed, Falling, GettingUp, Jumping, HoppingHome }
 
     protected const long PeekDelayMs = 1_000;      // covered this long before it peeks: a beat to notice
     protected const double PeekRiseSeconds = 0.18; // pops up from behind the edge
@@ -304,11 +304,16 @@ public abstract class CatPopupWindow : Window
             && ReturnToEarlierPopup(dt, scale, area, floorY)) return;
         // Another card turns up while it's still in the peek, on its way down or getting up: it
         // jumps to the new one instead of carrying on down.
-        if ((_peek == PeekPhase.GettingUp || _peek == PeekPhase.Falling) && CurrentCard() is { } fresh
+        if (_peek is PeekPhase.GettingUp or PeekPhase.Falling or PeekPhase.HoppingHome && CurrentCard() is { } fresh
             && fresh.Top < area.Bottom && PeekHeight(fresh.Top) > 0)
         {
             StartJump(fresh, scale, area);
             Jump(dt, scale, area, floorY);
+            return;
+        }
+        if (_peek == PeekPhase.HoppingHome)
+        {
+            HopHome(dt, scale, area, homeY);
             return;
         }
         if (_peek == PeekPhase.GettingUp)
@@ -355,7 +360,7 @@ public abstract class CatPopupWindow : Window
                 }
             }
             _goneSince = 0;
-            StartFall(); // let go and drop
+            LetGo(scale, area); // drop, or hop back if it's off to one side
             return;
         }
         bool returned = _goneSince != 0; // a card is back after it had gone: that's the next one
@@ -601,10 +606,10 @@ public abstract class CatPopupWindow : Window
 
     protected void Jump(double dt, double scale, System.Drawing.Rectangle area, double floorY)
     {
-        // The card went away again before it got there: back to dropping.
+        // The card went away again before it got there: back to dropping (or hopping home).
         if (CurrentCard() is not { } card)
         {
-            StartFall();
+            LetGo(scale, area);
             return;
         }
         _card = card;
@@ -646,6 +651,13 @@ public abstract class CatPopupWindow : Window
             EndPeekNow();
             return;
         }
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var area = Screens.ByName(ScreenName).WorkingArea;
+        if (OffToOneSide(scale, area))
+        {
+            StartHopHome(scale, area);
+            return;
+        }
         _peek = PeekPhase.GettingUp;
         _getUpT = 0;
         _cat.Unsquish(); // the touchdown squish is over: up it gets
@@ -659,6 +671,50 @@ public abstract class CatPopupWindow : Window
         _peekY = floorY + (homeY - floorY) * eased;
         _edge = area.Bottom;
         if (_getUpT >= 1)
+        {
+            EndPeekNow();
+            return;
+        }
+        Place(scale);
+    }
+
+    // Moved sideways to fit on a card, it can't just drop and get up: it would end up beside its
+    // seat. From there it hops back diagonally instead.
+
+    /// <summary>More than a block away from its usual x. A parked cat stays down, so never.</summary>
+    protected bool OffToOneSide(double scale, System.Drawing.Rectangle area) =>
+        !Parked && Math.Abs(_peekX - HomeX(area, scale)) > _cat.BlockSize * scale;
+
+    /// <summary>The card has gone: drop to the taskbar, or hop home if it's off to one side.</summary>
+    protected void LetGo(double scale, System.Drawing.Rectangle area)
+    {
+        if (OffToOneSide(scale, area)) StartHopHome(scale, area);
+        else StartFall();
+    }
+
+    protected void StartHopHome(double scale, System.Drawing.Rectangle area)
+    {
+        _jumpFromX = _peekX;
+        _jumpFromY = _peekY;
+        _jumpToX = HomeX(area, scale);
+        _jumpRising = false;
+        // The higher it starts, the longer it takes to come down.
+        double drop = Math.Max(0, (BottomY(area, scale) - _peekY) / scale);
+        _jumpDur = JumpHopSeconds + 0.6 * Math.Sqrt(2 * drop / FallGravityDip);
+        _jumpT = 0;
+        _peek = PeekPhase.HoppingHome;
+        _cat.Unsquish();
+        _cat.SetPeekPaws(false);
+        _cat.SetPeeking(false); // the whole cat, in the air
+    }
+
+    protected void HopHome(double dt, double scale, System.Drawing.Rectangle area, double homeY)
+    {
+        _jumpT = Math.Min(1, _jumpT + dt / _jumpDur);
+        _peekX = (int)Math.Round(_jumpFromX + (_jumpToX - _jumpFromX) * EaseInOut(_jumpT));
+        _peekY = JumpY(_jumpT, _jumpFromY, homeY, scale);
+        _edge = area.Bottom;
+        if (_jumpT >= 1)
         {
             EndPeekNow();
             return;

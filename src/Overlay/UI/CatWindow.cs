@@ -186,7 +186,8 @@ public sealed class CatWindow : CatPopupWindow
             var area = Screens.ByName(ScreenName).WorkingArea;
             double paws = (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
             double floorY = area.Bottom - paws, homeY = BottomY(area, scale);
-            double getUp = _peek == PeekPhase.GettingUp && floorY > homeY ? (floorY - _peekY) / (floorY - homeY) : -1;
+            double getUp = _peek is PeekPhase.GettingUp or PeekPhase.HoppingHome && floorY > homeY
+                ? Math.Clamp((floorY - _peekY) / (floorY - homeY), 0, 1) : -1;
             return new(MoveKind.Peeking, ScreenName, _peekX + mid, RunDir, _peekY + paws, _edge,
                 _cat.PeekPawsOut, _peek == PeekPhase.Landed, getUp, _card.Left, _card.Right);
         }
