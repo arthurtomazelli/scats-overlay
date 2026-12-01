@@ -185,6 +185,14 @@ internal sealed class LocalSendTab : ICatTab
         }
         transfer.Done = true;
         Build();
+        if (!transfer.Succeeded) return; // what went wrong stays to be read
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        // Unless a newer transfer to the same device has taken its place.
+        if (_transfers.TryGetValue(key, out var shownNow) && shownNow == transfer)
+        {
+            _transfers.Remove(key);
+            Build();
+        }
     }
 
     /// <summary>Redraws the whole page; it is a handful of elements.</summary>
@@ -316,6 +324,8 @@ internal sealed class LocalSendTab : ICatTab
         }, Ink);
 
         int shown = Math.Min(files.Count, 8);
+        // With the XP skin a lone file's buttons stay under its box, where they were while it asked.
+        var under = new List<UIElement>();
         for (int i = 0; i < shown; i++)
         {
             var path = offer.PathOf(i);
@@ -329,6 +339,11 @@ internal sealed class LocalSendTab : ICatTab
                 else if (alone) right.Add(Save());
             }
             if (ended && alone) right.Add(Ok());
+            if (Xp && alone)
+            {
+                under.AddRange(right);
+                right.Clear();
+            }
             if (right.Count == 0 && !done) right.Add(Text(Size(files[i].Size), Dim));
             Branch(path is null ? files[i].Name : Path.GetFileName(path), i == files.Count - 1, [.. right]);
         }
@@ -374,6 +389,7 @@ internal sealed class LocalSendTab : ICatTab
                 if (!alone) buttons.Add(Ok());
                 break;
         }
+        buttons.InsertRange(0, under);
         var result = Text(status, good ? Good : Accent);
         result.TextWrapping = TextWrapping.Wrap;
         var actions = Row(result, [.. buttons]);
