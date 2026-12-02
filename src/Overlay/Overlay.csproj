@@ -10,6 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>Overlay</RootNamespace>
+    <ApplicationIcon>Assets\cat.ico</ApplicationIcon>
     <AssemblyName>Overlay</AssemblyName>
     <!-- Keep the footprint small: one GC heap, no background GC thread. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
@@ -22,6 +23,10 @@
     <!-- WinForms is only used for the tray icon and Screen; don't pull its names in everywhere. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\cat.ico" LogicalName="cat.ico" />
   </ItemGroup>
 
   <ItemGroup>
