@@ -35,6 +35,11 @@ internal sealed class LocalSendTab : ICatTab
     private readonly Dictionary<string, LocalSendDevice> _devices = [];
     private readonly Dictionary<string, Transfer> _transfers = [];
     private string _note = "";
+    // What [add] is up to: asking file or text, or the text being typed. A typed message waits in
+    // _text, like picked files wait in _files; it is one or the other.
+    private bool _adding, _editing;
+    private string? _text;
+    private string _draft = "";
     private bool _scanning, _searching; // _searching: a scan someone is waiting on, so it says so
     private HashSet<string>? _found;     // who has answered the scan under way
     private readonly DispatcherTimer _again = new() { Interval = TimeSpan.FromSeconds(4) };
@@ -105,6 +110,8 @@ internal sealed class LocalSendTab : ICatTab
     private void Add(IEnumerable<string> paths)
     {
         _note = "";
+        _adding = false;
+        _text = null;
         foreach (var path in paths)
         {
             if (Directory.Exists(path)) _note = "folders aren't supported yet";
@@ -177,10 +184,13 @@ internal sealed class LocalSendTab : ICatTab
     private async void Send(string key)
     {
         if (_transfers.TryGetValue(key, out var current) && !current.Done) return;
-        if (_files.Count == 0) Pick();
-        if (_files.Count == 0 || !_devices.TryGetValue(key, out var device)) return;
+        _adding = false;
+        if (_editing) Confirm(); // a message being typed goes with the click
+        if (_files.Count == 0 && _text is null) Pick();
+        if ((_files.Count == 0 && _text is null) || !_devices.TryGetValue(key, out var device)) return;
 
         var files = _files.ToList();
+        var text = _text;
         var transfer = new Transfer { Cancel = new CancellationTokenSource() };
         _transfers[key] = transfer;
         Build();
@@ -197,8 +207,10 @@ internal sealed class LocalSendTab : ICatTab
         });
         try
         {
-            await Task.Run(() => _client.SendAsync(device, files, _port(), progress, transfer.Cancel.Token));
-            transfer.Status = files.Count == 1 ? "sent ✓" : $"{files.Count} files sent ✓";
+            await Task.Run(() => text is not null
+                ? _client.SendTextAsync(device, text, _port(), progress, transfer.Cancel.Token)
+                : _client.SendAsync(device, files, _port(), progress, transfer.Cancel.Token));
+            transfer.Status = text is not null || files.Count == 1 ? "sent ✓" : $"{files.Count} files sent ✓";
             transfer.Succeeded = true;
         }
         catch (OperationCanceledException) { transfer.Status = "canceled"; }
@@ -220,6 +232,86 @@ internal sealed class LocalSendTab : ICatTab
         }
     }
 
+    private void ClearWaiting()
+    {
+        _files.Clear();
+        _text = null;
+        _draft = "";
+        _adding = _editing = false;
+        Build();
+    }
+
+    /// <summary>The small box [add] opens: a file, or a message typed here.</summary>
+    private UIElement AddPopup()
+    {
+        var choices = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        choices.Children.Add(Button("file", () => { _adding = false; Pick(); }, Ink));
+        choices.Children.Add(Button("text", () => { _adding = false; _editing = true; Build(); }, Ink));
+        choices.Children.Add(Button("cancel", () => { _adding = false; Build(); }));
+        var content = new StackPanel();
+        content.Children.Add(Text("send a…", Dim));
+        content.Children.Add(choices);
+        return Frame(content);
+    }
+
+    /// <summary>The message being typed. Enter starts a new line; Ctrl+Enter adds it; Esc drops it.</summary>
+    private UIElement Editor()
+    {
+        var box = new TextBox
+        {
+            Text = _draft, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxLength = 5000,
+            MinHeight = 3 * 17 + 8, MaxHeight = 7 * 17 + 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            FontFamily = Font, FontSize = 12, Padding = new Thickness(4), BorderThickness = new Thickness(1),
+            Foreground = Ink, CaretBrush = Ink, BorderBrush = Line, SelectionBrush = Info,
+            Background = Xp ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.Transparent,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        SpellCheck.SetIsEnabled(box, false);
+        box.TextChanged += (_, _) => _draft = box.Text;
+        box.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; _editing = false; Build(); }
+            else if (e.Key == System.Windows.Input.Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Confirm(); Build(); }
+        };
+        box.Loaded += (_, _) =>
+        {
+            Keyboard.Focus(box);
+            box.CaretIndex = box.Text.Length;
+        };
+
+        var hint = Text("ctrl+enter adds it", Dim, 11);
+        var actions = Row(hint, Button("cancel", () => { _editing = false; Build(); }), Button("add", () => { Confirm(); Build(); }, Ink));
+        actions.Margin = new Thickness(0, 8, 0, 0);
+        var content = new StackPanel();
+        content.Children.Add(Text("message", Dim));
+        content.Children.Add(box);
+        content.Children.Add(actions);
+        return Frame(content);
+    }
+
+    /// <summary>Puts the typed text in line to be sent, in place of any picked files; an empty one is just dropped.</summary>
+    private void Confirm()
+    {
+        _editing = false;
+        if (_draft.Trim().Length == 0) return;
+        _text = _draft;
+        _files.Clear();
+        _note = "";
+        // Finished results would be mistaken for the new message's.
+        foreach (var key in _transfers.Where(t => t.Value.Done).Select(t => t.Key).ToList()) _transfers.Remove(key);
+    }
+
+    /// <summary>A frame that sets a popup apart from the page: the pixel line, or the XP list box.</summary>
+    private static UIElement Frame(UIElement content)
+    {
+        if (Xp) return XpSkin.Box(new Border { Padding = new Thickness(6), Child = content });
+        return new Border
+        {
+            BorderBrush = Line, BorderThickness = new Thickness(1), Padding = new Thickness(10, 8, 10, 10),
+            Margin = new Thickness(0, 0, 0, 4), Child = content,
+        };
+    }
+
     /// <summary>Redraws the whole page; it is a handful of elements.</summary>
     private void Build()
     {
@@ -227,9 +319,19 @@ internal sealed class LocalSendTab : ICatTab
         BuildState();
         if (_receiver.Current is { } offer) BuildIncoming(offer);
 
-        _view.Children.Add(Section("send", ("add", Pick),
-            _files.Count > 0 ? ("clear", () => { _files.Clear(); Build(); }) : null));
-        if (_files.Count == 0) _view.Children.Add(Text("drop files on the cat", Dim));
+        bool waiting = _files.Count > 0 || _text is not null;
+        _view.Children.Add(Section("send", ("add", () => { _adding = !_adding; _editing = false; Build(); }),
+            waiting ? ("clear", ClearWaiting) : null));
+        if (_adding) _view.Children.Add(AddPopup());
+        else if (_editing) _view.Children.Add(Editor());
+        else if (_text is { } message)
+        {
+            var oneLine = string.Join(" ", message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+            _view.Children.Add(ListRow(Row(Text($"“{oneLine}”"),
+                Button("edit", () => { _draft = message; _editing = true; Build(); }),
+                Remove(() => { _text = null; Build(); }))));
+        }
+        else if (_files.Count == 0) _view.Children.Add(Text("drop files on the cat", Dim));
         if (_files.Count > 0)
         {
             var picked = List(_view);
@@ -538,7 +640,7 @@ internal sealed class LocalSendTab : ICatTab
         {
             Background = System.Windows.Media.Brushes.Transparent, Padding = Xp ? default : new Thickness(0, 2, 0, 2),
             Cursor = Cursors.Hand, Child = rows,
-            ToolTip = (_files.Count == 0 ? "Click to choose files and send" : "Click to send") + $" ({device.Address})",
+            ToolTip = (_files.Count == 0 && _text is null ? "Click to choose files and send" : "Click to send") + $" ({device.Address})",
         };
         if (Xp) XpSkin.Highlight(row, lit);
         else

@@ -240,14 +240,64 @@ public sealed class LocalSendClient
         }
         catch (OperationCanceledException)
         {
-            // Tell the receiver, so it doesn't stay waiting on a dead session.
-            try
+            await TellCanceled(client, device, session);
+            throw;
+        }
+    }
+
+    /// <summary>Tells the receiver, so it doesn't stay waiting on a dead session.</summary>
+    private static async Task TellCanceled(HttpClient client, LocalSendDevice device, string? session)
+    {
+        try
+        {
+            var query = session is null ? "cancel" : $"cancel?sessionId={Uri.EscapeDataString(session)}";
+            using var quick = new CancellationTokenSource(2000);
+            using var _ = await client.PostAsync(Url(device, query), null, quick.Token);
+        }
+        catch (Exception ex) { Log.Error("LocalSend cancel not delivered", ex); }
+    }
+
+    /// <summary>
+    /// Sends a typed message the way the LocalSend app does: one text "file" whose content rides in
+    /// "preview". A receiver that shows it right away answers "no content"; one that wants it uploaded
+    /// like a file gets the text as the body.
+    /// </summary>
+    public async Task SendTextAsync(LocalSendDevice device, string text, int port,
+        IProgress<double> progress, CancellationToken cancel)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var id = Guid.NewGuid().ToString();
+        using var client = Client(device.Https ? device.Fingerprint : null);
+
+        var request = new
+        {
+            info = Info(port),
+            files = new Dictionary<string, object>
             {
-                var query = session is null ? "cancel" : $"cancel?sessionId={Uri.EscapeDataString(session)}";
-                using var quick = new CancellationTokenSource(2000);
-                using var _ = await client.PostAsync(Url(device, query), null, quick.Token);
+                [id] = new { id, fileName = id + ".txt", size = bytes.Length, fileType = "text/plain", preview = text },
+            },
+        };
+        string? session = null;
+        try
+        {
+            using var prepared = await client.PostAsync(Url(device, "prepare-upload"), Json(request), cancel);
+            if (prepared.StatusCode == HttpStatusCode.NoContent) { progress.Report(1); return; }
+            if (!prepared.IsSuccessStatusCode) throw new LocalSendException(Reason(prepared.StatusCode));
+            using var doc = JsonDocument.Parse(await prepared.Content.ReadAsStringAsync(cancel));
+            session = doc.RootElement.GetProperty("sessionId").GetString()!;
+            if (doc.RootElement.GetProperty("files").TryGetProperty(id, out var token))
+            {
+                using var body = new ByteArrayContent(bytes);
+                var query = $"upload?sessionId={Uri.EscapeDataString(session)}&fileId={Uri.EscapeDataString(id)}" +
+                            $"&token={Uri.EscapeDataString(token.GetString()!)}";
+                using var uploaded = await client.PostAsync(Url(device, query), body, cancel);
+                if (!uploaded.IsSuccessStatusCode) throw new LocalSendException(Reason(uploaded.StatusCode));
             }
-            catch (Exception ex) { Log.Error("LocalSend cancel not delivered", ex); }
+            progress.Report(1);
+        }
+        catch (OperationCanceledException)
+        {
+            await TellCanceled(client, device, session);
             throw;
         }
     }

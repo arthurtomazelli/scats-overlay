@@ -77,7 +77,8 @@ internal sealed class CatMenuWindow : Window
             _anchor?.SetMenuOpen(IsVisible);
             _blink.IsEnabled = IsVisible;
         };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Hide(); };
+        // Esc in a text box belongs to the box (it drops what is being typed), not to the menu.
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && e.OriginalSource is not TextBox) Hide(); };
         Restyle();
     }
 
