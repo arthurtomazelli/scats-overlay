@@ -175,29 +175,39 @@ internal sealed class PixelBox : Decorator
     /// <summary>Room under the box for its two dots, down to the cat.</summary>
     public const double Tail = 18;
 
+    /// <summary>False for a box that doesn't point at the cat (the settings window).</summary>
+    public bool Tailed { get; init; } = true;
+
+    /// <summary>A solid box, for one with a lot to read in it (the settings window).</summary>
+    public bool Opaque { get; init; }
+
+    private double Under => Tailed ? Tail : 0;
+
     protected override Size MeasureOverride(Size constraint)
     {
-        var inside = new Size(Math.Max(0, constraint.Width - 2 * Pad), constraint.Height);
+        var inside = new Size(Math.Max(0, constraint.Width - 2 * Pad), Math.Max(0, constraint.Height - 2 * Pad - Under));
         Child?.Measure(inside);
         var child = Child?.DesiredSize ?? default;
-        return new Size(child.Width + 2 * Pad, child.Height + 2 * Pad + Tail);
+        return new Size(child.Width + 2 * Pad, child.Height + 2 * Pad + Under);
     }
 
     protected override Size ArrangeOverride(Size size)
     {
-        Child?.Arrange(new Rect(Pad, Pad, Math.Max(0, size.Width - 2 * Pad), Math.Max(0, size.Height - 2 * Pad - Tail)));
+        Child?.Arrange(new Rect(Pad, Pad, Math.Max(0, size.Width - 2 * Pad), Math.Max(0, size.Height - 2 * Pad - Under)));
         return size;
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        double w = ActualWidth, h = ActualHeight - Tail, t = Edge;
+        double w = ActualWidth, h = ActualHeight - Under, t = Edge;
         if (w <= 2 * t || h <= 2 * t) return;
-        dc.DrawRectangle(CatStyle.Fill, null, new Rect(t, t, w - 2 * t, h - 2 * t));
+        var fill = Opaque && CatStyle.Fill is SolidColorBrush s ? new SolidColorBrush(Color.FromRgb(s.Color.R, s.Color.G, s.Color.B)) : CatStyle.Fill;
+        dc.DrawRectangle(fill, null, new Rect(t, t, w - 2 * t, h - 2 * t));
         dc.DrawRectangle(CatStyle.Line, null, new Rect(t, 0, w - 2 * t, t));
         dc.DrawRectangle(CatStyle.Line, null, new Rect(t, h - t, w - 2 * t, t));
         dc.DrawRectangle(CatStyle.Line, null, new Rect(0, t, t, h - 2 * t));
         dc.DrawRectangle(CatStyle.Line, null, new Rect(w - t, t, t, h - 2 * t));
+        if (!Tailed) return;
         double middle = Math.Floor(w / 2);
         dc.DrawRectangle(CatStyle.Line, null, new Rect(middle, h + 4, 6, 6));
         dc.DrawRectangle(CatStyle.Line, null, new Rect(middle - 5, h + 13, 4, 4));

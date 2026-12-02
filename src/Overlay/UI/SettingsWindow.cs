@@ -1,9 +1,8 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Overlay.Config;
@@ -14,6 +13,7 @@ namespace Overlay.UI;
 /// <summary>
 /// Settings editor opened from the tray. Edits a copy of the config and saves it shortly after
 /// every change; the store's file watcher then applies it live, just like a hand edit of the JSON.
+/// It is drawn in the cat menu's skin: a terminal box, or a Windows XP window.
 /// </summary>
 public sealed class SettingsWindow : Window
 {
@@ -25,6 +25,10 @@ public sealed class SettingsWindow : Window
     ];
 
     private static readonly string[] MonitorChoices = ["primary", "all"];
+    private static readonly string[] TabNames = ["general", "widget", "stats", "cat", "localsend"];
+
+    private static readonly Lazy<string[]> FontNames =
+        new(() => Fonts.SystemFontFamilies.Select(f => f.Source).OrderBy(n => n).ToArray());
 
     /// <summary>A fresh config, for each setting's default value.</summary>
     private static readonly WidgetConfig Defaults = new();
@@ -34,7 +38,9 @@ public sealed class SettingsWindow : Window
     private readonly Func<IReadOnlyList<ExternalRow>> _externalRows;
     private readonly DispatcherTimer _save;
     private WidgetConfig _cfg;
+    private Kit _k = null!;
     private int _tab;
+    private bool _confirmReset;
 
     public SettingsWindow(ConfigStore store, Action openJson, Func<IReadOnlyList<ExternalRow>> externalRows)
     {
@@ -44,13 +50,14 @@ public sealed class SettingsWindow : Window
         _cfg = store.CloneCurrent();
 
         Title = "Overlay settings";
-        Width = 480;
-        Height = 640;
-        MinWidth = 400;
-        MinHeight = 400;
+        Width = 540;
+        Height = 680;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new FontFamily("Segoe UI");
-        FontSize = 13;
+        UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         // Saving on every keystroke or slider tick would rebuild the widget constantly.
@@ -66,6 +73,13 @@ public sealed class SettingsWindow : Window
             _save.Stop();
             _store.Save(_cfg);
         };
+        // Esc closes, except in a text box, where it only means "done typing".
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            if (e.OriginalSource is TextBox) Keyboard.ClearFocus();
+            else Close();
+        };
 
         Build();
     }
@@ -76,44 +90,105 @@ public sealed class SettingsWindow : Window
         _save.Start();
     }
 
+    // --- frame -----------------------------------------------------------------------------
+
     private void Build()
     {
-        var tabs = new TabControl { Margin = new Thickness(10, 10, 10, 0) };
-        tabs.Items.Add(Tab("Widget", WidgetTab()));
-        tabs.Items.Add(Tab("Stats", StatsTab()));
-        tabs.Items.Add(Tab("Cat", CatTab()));
-        tabs.Items.Add(Tab("Advanced", AdvancedTab()));
-        tabs.SelectedIndex = _tab;
-        tabs.SelectionChanged += (_, e) => { if (e.Source == tabs) _tab = tabs.SelectedIndex; };
+        CatStyle.Apply(_cfg);
+        FontFamily = CatStyle.Font;
+        Foreground = CatStyle.Ink;
+        FontSize = 12;
+        _k = new Kit(this, Changed);
 
-        var footer = new DockPanel { Margin = new Thickness(10), LastChildFill = false };
-        var note = new TextBlock
+        var (view, page) = _k.Scrolling();
+        switch (_tab)
         {
-            Text = "Changes apply right away.", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center,
-        };
-        footer.Children.Add(note);
-        var close = FooterButton("Close", (_, _) => Close());
-        DockPanel.SetDock(close, Dock.Right);
-        footer.Children.Add(close);
-        var defaults = FooterButton("Restore defaults", (_, _) => RestoreDefaults());
-        DockPanel.SetDock(defaults, Dock.Right);
-        footer.Children.Add(defaults);
-        var json = FooterButton("Open config.json", (_, _) => _openJson());
-        DockPanel.SetDock(json, Dock.Right);
-        footer.Children.Add(json);
+            case 0: GeneralTab(page); break;
+            case 1: WidgetTab(page); break;
+            case 2: StatsTab(page); break;
+            case 3: CatTab(page); break;
+            default: LocalSendTab(page); break;
+        }
+        var tabs = _k.Tabs(TabNames, _tab, i => { _tab = i; _confirmReset = false; Build(); });
+        var footer = Footer();
 
+        if (CatStyle.Xp)
+        {
+            var body = new DockPanel();
+            DockPanel.SetDock(footer, Dock.Bottom);
+            body.Children.Add(footer);
+            body.Children.Add(view);
+            var caption = XpSkin.Caption();
+            caption.Text = "Overlay settings";
+            Content = XpSkin.Window(caption, Close, tabs, body, DragWindow, tail: false);
+            return;
+        }
+
+        var close = (TextBlock)CatStyle.Button("x", Close); // the terminal skin's button is a TextBlock
+        close.FontSize = 13;
+        var title = CatStyle.Text("> settings", CatStyle.Ink, 13);
+        title.FontWeight = FontWeights.SemiBold;
+        var head = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 10) };
+        DockPanel.SetDock(close, Dock.Right);
+        head.Children.Add(close);
+        head.Children.Add(title);
+        head.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource != close && e.ButtonState == MouseButtonState.Pressed) DragWindow();
+        };
+
+        var rule = new Border { Height = 1, Background = CatStyle.Dim, Opacity = 0.5, Margin = new Thickness(0, 8, 0, 6) };
         var root = new DockPanel();
+        DockPanel.SetDock(head, Dock.Top);
+        DockPanel.SetDock(tabs, Dock.Top);
+        DockPanel.SetDock(rule, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
-        root.Children.Add(footer);
+        root.Children.Add(head);
         root.Children.Add(tabs);
-        Content = root;
+        root.Children.Add(rule);
+        root.Children.Add(footer);
+        root.Children.Add(view);
+        Content = new PixelBox { Tailed = false, Opaque = true, Child = root };
+    }
+
+    private void DragWindow()
+    {
+        try { DragMove(); }
+        catch (InvalidOperationException) { } // the button was already up
+    }
+
+    private FrameworkElement Footer()
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
+        void Right(FrameworkElement e)
+        {
+            DockPanel.SetDock(e, Dock.Right);
+            row.Children.Add(e);
+        }
+        void Left(FrameworkElement e)
+        {
+            DockPanel.SetDock(e, Dock.Left);
+            row.Children.Add(e);
+        }
+
+        Right(_k.Button("Close", Close));
+        if (_confirmReset)
+        {
+            Right(_k.Button("No", () => { _confirmReset = false; Build(); }));
+            Right(_k.Button("Yes", RestoreDefaults));
+            var ask = CatStyle.Text(Kit.Case("Reset every setting to its default?"), CatStyle.Accent, 12);
+            Left(ask);
+            return row;
+        }
+        Right(_k.Button("Restore defaults", () => { _confirmReset = true; Build(); }));
+        Right(_k.Button("Open config.json", _openJson));
+        Left(CatStyle.Text(Kit.Case("Changes apply right away."), CatStyle.Dim, 12));
+        return row;
     }
 
     private void RestoreDefaults()
     {
-        var answer = MessageBox.Show(this, "Reset every setting to its default?", "Overlay settings",
-            MessageBoxButton.OKCancel, MessageBoxImage.Question);
-        if (answer != MessageBoxResult.OK) return;
+        _confirmReset = false;
         _cfg = new WidgetConfig();
         _store.Save(_cfg);
         Build();
@@ -121,40 +196,60 @@ public sealed class SettingsWindow : Window
 
     // --- tabs ------------------------------------------------------------------------------
 
-    private UIElement WidgetTab()
+    private void GeneralTab(StackPanel p)
     {
-        var p = Page();
-        p.Children.Add(Check("Cat only", _cfg.CatOnly, v => _cfg.CatOnly = v));
-        p.Children.Add(Hint("Just the cat: no stats, no admin prompt (from the next start), and only CPU load is read. Doesn't need PawnIO."));
-        p.Children.Add(Check("Show the widget", _cfg.ShowWidget, v => _cfg.ShowWidget = v));
+        p.Children.Add(_k.Section("show", first: true));
+        p.Children.Add(_k.Toggle("Show the widget", _cfg.ShowWidget, v => _cfg.ShowWidget = v));
+        p.Children.Add(_k.Toggle("Show the cat", _cfg.Cat.Enabled, v => _cfg.Cat.Enabled = v));
+        p.Children.Add(_k.Toggle("Cat only", _cfg.CatOnly, v => _cfg.CatOnly = v));
+        p.Children.Add(_k.Hint("Cat only: no stats, no admin prompt (from the next start), and only CPU load is read. Doesn't need PawnIO.", Kit.ToggleIndent));
 
-        p.Children.Add(Header("Placement"));
-        p.Children.Add(Row("Position", Combo(Enum.GetValues<Position>().Select(v => v.ToString()), _cfg.Position.ToString(),
-            v => _cfg.Position = Enum.Parse<Position>(v))));
-        p.Children.Add(Row("Offset X", NumberBox(_cfg.OffsetX, v => _cfg.OffsetX = v)));
-        p.Children.Add(Row("Offset Y", NumberBox(_cfg.OffsetY, v => _cfg.OffsetY = v)));
-        p.Children.Add(Row("Monitors", EditableCombo(MonitorChoices, _cfg.Monitors, v => _cfg.Monitors = v)));
-        p.Children.Add(Hint("\"primary\", \"all\", or monitor numbers like \"1,2\"."));
+        p.Children.Add(_k.Section("on start (after a restart)"));
+        p.Children.Add(_k.Toggle("Run as admin (CPU temps, clocks, power, fans)", _cfg.RequireAdmin, v => _cfg.RequireAdmin = v));
+        p.Children.Add(_k.Toggle("Software rendering (lowest GPU use)", _cfg.SoftwareRendering, v => _cfg.SoftwareRendering = v));
+        p.Children.Add(_k.Toggle("Tray icon", _cfg.TrayIcon, v => _cfg.TrayIcon = v));
+        p.Children.Add(_k.Hint("Without the tray icon this window can only be reached by editing config.json.", Kit.ToggleIndent));
 
-        p.Children.Add(Header("Look"));
-        p.Children.Add(Row("Opacity", SliderBox(0.1, 1, _cfg.Opacity, 0.05, Percent, v => _cfg.Opacity = v)));
-        p.Children.Add(Row("Text color", ColorBox(_cfg.TextColor, Defaults.TextColor, v => _cfg.TextColor = v)));
-        p.Children.Add(Row("Accent color", ColorBox(_cfg.AccentColor, Defaults.AccentColor, v => _cfg.AccentColor = v)));
-        p.Children.Add(Row("Font", EditableCombo(
-            Fonts.SystemFontFamilies.Select(f => f.Source).OrderBy(n => n), _cfg.FontFamily, v => _cfg.FontFamily = v)));
-        p.Children.Add(Row("Font weight", Combo(["Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold"],
-            _cfg.FontWeight, v => _cfg.FontWeight = v)));
-        p.Children.Add(Row("Font size", SliderBox(10, 32, _cfg.FontSize, 1, v => v.ToString("0"), v => _cfg.FontSize = v)));
-        p.Children.Add(Row("Shadow", SliderBox(0, 1, _cfg.ShadowOpacity, 0.05, Percent, v => _cfg.ShadowOpacity = v)));
-        p.Children.Add(Check("Sparklines (tiny history graphs)", _cfg.Sparklines, v => _cfg.Sparklines = v));
-        return Scroll(p);
+        // Only when running from a clone of the repository: that is what gets updated.
+        if (FindUpdater() is { } updater)
+        {
+            p.Children.Add(_k.Section("update"));
+            var update = _k.Button("Update and restart", () => Update(updater));
+            update.Margin = new Thickness(0, 0, 0, 8);
+            update.HorizontalAlignment = HorizontalAlignment.Left;
+            p.Children.Add(update);
+            p.Children.Add(_k.Hint("Gets the latest version from git, rebuilds and starts again. Needs git and the .NET SDK."));
+        }
     }
 
-    private UIElement StatsTab()
+    private void WidgetTab(StackPanel p)
     {
-        var p = Page();
-        p.Children.Add(Header("Rows"));
-        p.Children.Add(Hint("Tick what to show; the arrows set the order. Rows your hardware doesn't report stay hidden."));
+        p.Children.Add(_k.Section("placement", first: true));
+        p.Children.Add(_k.Row("Position", _k.Dropdown(Enum.GetValues<Position>().Select(v => v.ToString()), _cfg.Position.ToString(),
+            v => _cfg.Position = Enum.Parse<Position>(v))));
+        p.Children.Add(_k.Row("Offset X", _k.Integer(_cfg.OffsetX, v => _cfg.OffsetX = v)));
+        p.Children.Add(_k.Row("Offset Y", _k.Integer(_cfg.OffsetY, v => _cfg.OffsetY = v)));
+        p.Children.Add(_k.Row("Monitors", _k.Dropdown(MonitorChoices, _cfg.Monitors, v => _cfg.Monitors = v, editable: true)));
+        p.Children.Add(_k.Hint("\"primary\", \"all\", or monitor numbers like \"1,2\".", Kit.RowIndent));
+
+        p.Children.Add(_k.Section("text"));
+        p.Children.Add(_k.Row("Font", _k.Dropdown(FontNames.Value, _cfg.FontFamily, v => _cfg.FontFamily = v, editable: true)));
+        p.Children.Add(_k.Row("Font weight", _k.Dropdown(["Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold"],
+            _cfg.FontWeight, v => _cfg.FontWeight = v)));
+        p.Children.Add(_k.Row("Font size", _k.Slider(10, 32, _cfg.FontSize, 1, v => v.ToString("0"), v => _cfg.FontSize = v)));
+        p.Children.Add(_k.Row("Text color", _k.ColorField(_cfg.TextColor, Defaults.TextColor, v => _cfg.TextColor = v)));
+
+        p.Children.Add(_k.Section("look"));
+        p.Children.Add(_k.Row("Opacity", _k.Slider(0.1, 1, _cfg.Opacity, 0.05, Percent, v => _cfg.Opacity = v)));
+        p.Children.Add(_k.Row("Shadow", _k.Slider(0, 1, _cfg.ShadowOpacity, 0.05, Percent, v => _cfg.ShadowOpacity = v)));
+        p.Children.Add(_k.Row("Accent color", _k.ColorField(_cfg.AccentColor, Defaults.AccentColor, v => _cfg.AccentColor = v)));
+        p.Children.Add(_k.Toggle("Sparklines (tiny history graphs)", _cfg.Sparklines, v => _cfg.Sparklines = v));
+    }
+
+    private void StatsTab(StackPanel p)
+    {
+        p.Children.Add(_k.Section("rows", first: true));
+        p.Children.Add(_k.Hint("Tick what to show; the arrows set the order. Rows your hardware doesn't report stay hidden."));
         var list = new StackPanel();
         p.Children.Add(list);
 
@@ -171,18 +266,18 @@ public sealed class SettingsWindow : Window
             {
                 int index = i;
                 var id = order[i];
-                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-                var down = ArrowButton("▼", index < order.Count - 1, () => Move(index, index + 1));
-                var up = ArrowButton("▲", index > 0, () => Move(index, index - 1));
+                var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+                var down = _k.Arrow("▼", index < order.Count - 1, () => Move(index, index + 1));
+                var up = _k.Arrow("▲", index > 0, () => Move(index, index - 1));
                 DockPanel.SetDock(down, Dock.Right);
                 DockPanel.SetDock(up, Dock.Right);
                 row.Children.Add(down);
                 row.Children.Add(up);
-                row.Children.Add(Check(AllMetrics.First(m => m.Id == id).Name, shown.Contains(id), v =>
+                row.Children.Add(_k.Toggle(AllMetrics.First(m => m.Id == id).Name, shown.Contains(id), v =>
                 {
                     if (v) shown.Add(id); else shown.Remove(id);
                     Save();
-                }, margin: 0));
+                }, margin: 3));
                 list.Children.Add(row);
             }
         }
@@ -195,11 +290,29 @@ public sealed class SettingsWindow : Window
         }
         Fill();
 
-        p.Children.Add(Header("External rows"));
-        var url = new TextBox { Text = _cfg.External.Url };
-        url.TextChanged += (_, _) => { _cfg.External.Url = url.Text.Trim(); Changed(); };
-        p.Children.Add(Row("Local address", url));
-        p.Children.Add(Hint("JSON from a program on this PC (http://127.0.0.1:...). Tick \"External rows\" above to show it."));
+        p.Children.Add(_k.Section("sensors"));
+        p.Children.Add(_k.Row("Update every (ms)", _k.Integer(_cfg.PollIntervalMs, v => _cfg.PollIntervalMs = Math.Max(200, v))));
+        p.Children.Add(_k.Row("GPU", _k.Dropdown(["auto"], _cfg.Gpu, v => _cfg.Gpu = v, editable: true)));
+        p.Children.Add(_k.Hint("\"auto\" prefers a discrete GPU; otherwise part of the GPU's name.", Kit.RowIndent));
+
+        var t = _cfg.Thresholds;
+        p.Children.Add(_k.Section("turns the accent color at"));
+        p.Children.Add(_k.Row("Load (%)", _k.Decimal(t.Load, v => t.Load = v)));
+        p.Children.Add(_k.Row("CPU temp (°C)", _k.Decimal(t.CpuTemp, v => t.CpuTemp = v)));
+        p.Children.Add(_k.Row("GPU temp (°C)", _k.Decimal(t.GpuTemp, v => t.GpuTemp = v)));
+        p.Children.Add(_k.Row("RAM used (%)", _k.Decimal(t.RamPercent, v => t.RamPercent = v)));
+        p.Children.Add(_k.Row("VRAM used (%)", _k.Decimal(t.VramPercent, v => t.VramPercent = v)));
+        p.Children.Add(_k.Row("Drive free below (%)", _k.Decimal(t.DriveFreePercent, v => t.DriveFreePercent = v)));
+
+        ExternalSection(p);
+    }
+
+    /// <summary>Rows another program on this PC sends: where to get them, and how they are named and grouped.</summary>
+    private void ExternalSection(StackPanel p)
+    {
+        p.Children.Add(_k.Section("external rows"));
+        p.Children.Add(_k.Row("Local address", _k.Text(_cfg.External.Url, v => _cfg.External.Url = v)));
+        p.Children.Add(_k.Hint("JSON from a program on this PC (http://127.0.0.1:...). Tick \"External rows\" above to show it."));
 
         // One name box per row the program is sending right now, plus any already renamed.
         var labels = _cfg.External.Labels ??= [];
@@ -209,20 +322,21 @@ public sealed class SettingsWindow : Window
         var children = live.Where(r => r.Child).Select(r => r.Id).Union(groups.Keys).ToHashSet();
         var ids = current.Keys.Union(labels.Keys).Union(groups.Keys).ToList();
         if (ids.Count > 0)
-            p.Children.Add(Hint("Name (empty = the program's own) and, for nested rows, a group. Rows with the " +
-                                "same group are listed together. Reopen settings to list new rows."));
+            p.Children.Add(_k.Hint("Name (empty = the program's own) and, for nested rows, a group. Rows with the " +
+                                   "same group are listed together. Reopen settings to list new rows."));
         foreach (var id in ids)
         {
-            TextBox Entry(Dictionary<string, string> into, string tip)
+            FrameworkElement Entry(Dictionary<string, string> into, string tip)
             {
-                var box = new TextBox { Text = into.GetValueOrDefault(id, ""), ToolTip = tip };
+                var (frame, box) = _k.Field(into.GetValueOrDefault(id, ""));
+                frame.ToolTip = tip;
                 box.TextChanged += (_, _) =>
                 {
                     var text = box.Text.Trim();
                     if (text.Length > 0) into[id] = text; else into.Remove(id);
                     Changed();
                 };
-                return box;
+                return frame;
             }
 
             var fields = new Grid();
@@ -236,86 +350,57 @@ public sealed class SettingsWindow : Window
                 Grid.SetColumn(group, 1);
                 fields.Children.Add(group);
             }
-            p.Children.Add(Row(current.GetValueOrDefault(id, id), fields));
+            p.Children.Add(_k.Row(current.GetValueOrDefault(id, id), fields));
         }
-
-        var t = _cfg.Thresholds;
-        p.Children.Add(Header("Highlight in the accent color at"));
-        p.Children.Add(Row("Load (%)", DecimalBox(t.Load, v => t.Load = v)));
-        p.Children.Add(Row("CPU temp (°C)", DecimalBox(t.CpuTemp, v => t.CpuTemp = v)));
-        p.Children.Add(Row("GPU temp (°C)", DecimalBox(t.GpuTemp, v => t.GpuTemp = v)));
-        p.Children.Add(Row("RAM used (%)", DecimalBox(t.RamPercent, v => t.RamPercent = v)));
-        p.Children.Add(Row("VRAM used (%)", DecimalBox(t.VramPercent, v => t.VramPercent = v)));
-        p.Children.Add(Row("Drive free below (%)", DecimalBox(t.DriveFreePercent, v => t.DriveFreePercent = v)));
-        return Scroll(p);
     }
 
-    private UIElement CatTab()
+    private void CatTab(StackPanel p)
     {
         var c = _cfg.Cat;
-        var p = Page();
-        p.Children.Add(Check("Show the cat", c.Enabled, v => c.Enabled = v));
+        p.Children.Add(_k.Section("look", first: true));
+        // The window itself is drawn in this skin, so it is redrawn when it changes.
+        p.Children.Add(_k.Row("Skin", _k.Dropdown(["default", "xp"], c.Skin, v => { c.Skin = v; Build(); })));
+        p.Children.Add(_k.Hint("For the thought bubble, the LocalSend menu and this window.", Kit.RowIndent));
+        p.Children.Add(_k.Row("Size", _k.Slider(0.5, 3, c.Scale, 0.1, v => $"{v:0.0}×", v => c.Scale = v)));
+        p.Children.Add(_k.Row("Light color", _k.ColorField(c.LightColor, Defaults.Cat.LightColor, v => c.LightColor = v)));
+        p.Children.Add(_k.Toggle("Softer color over the desktop and terminals", c.AdaptToBackground, v => c.AdaptToBackground = v));
 
-        p.Children.Add(Header("Behavior"));
-        p.Children.Add(Row("Pose", Combo(["auto", "sit", "sleep"], c.Pose, v => c.Pose = v)));
-        p.Children.Add(Hint("\"auto\" sits and takes random naps."));
-        p.Children.Add(Check("Thought bubble", c.Thoughts, v => c.Thoughts = v));
-        p.Children.Add(Check("Squish when clicked", c.ClickReactions, v => c.ClickReactions = v));
-        p.Children.Add(Check("Click for a LocalSend menu (and drop files on the cat)", c.LocalSend.Enabled, v => c.LocalSend.Enabled = v));
-        p.Children.Add(Check("Receive files on the cat", c.LocalSend.Receive, v => c.LocalSend.Receive = v));
-        p.Children.Add(Hint("Needs the menu above, and the LocalSend app closed on this PC. Adds an inbound firewall rule."));
-        p.Children.Add(Check("Peek over notifications that cover it", c.PeekOverPopups, v => c.PeekOverPopups = v));
-        p.Children.Add(Check("Mood follows CPU load", c.Moods, v => c.Moods = v));
-        p.Children.Add(Check("Get out of the way of fullscreen apps", c.AvoidFullscreen, v => c.AvoidFullscreen = v));
-        p.Children.Add(Check("Run when changing screens", c.RunBetweenScreens, v => c.RunBetweenScreens = v));
-        p.Children.Add(Check("Stay above windows", c.Topmost, v => c.Topmost = v));
+        p.Children.Add(_k.Section("place"));
+        p.Children.Add(_k.Row("Monitors", _k.Dropdown(MonitorChoices, c.Monitors, v => c.Monitors = v, editable: true)));
+        p.Children.Add(_k.Row("From the edge (px)", _k.Integer(c.OffsetX, v => c.OffsetX = v)));
+        p.Children.Add(_k.Toggle("Mirror (sit at the left end of the taskbar)", c.Flip, v => c.Flip = v));
+        p.Children.Add(_k.Toggle("Stay above windows", c.Topmost, v => c.Topmost = v));
 
-        p.Children.Add(Header("Look"));
-        p.Children.Add(Row("Skin", Combo(["default", "xp"], c.Skin, v => c.Skin = v)));
-        p.Children.Add(Hint("For the thought bubble and the LocalSend menu."));
-        p.Children.Add(Row("Size", SliderBox(0.5, 3, c.Scale, 0.1, v => $"{v:0.0}×", v => c.Scale = v)));
-        p.Children.Add(Check("Mirror (sit at the left end of the taskbar)", c.Flip, v => c.Flip = v));
-        p.Children.Add(Row("From the edge (px)", NumberBox(c.OffsetX, v => c.OffsetX = v)));
-        p.Children.Add(Row("Monitors", EditableCombo(MonitorChoices, c.Monitors, v => c.Monitors = v)));
-        p.Children.Add(Row("Light color", ColorBox(c.LightColor, Defaults.Cat.LightColor, v => c.LightColor = v)));
-        p.Children.Add(Check("Softer color over the desktop and terminals", c.AdaptToBackground, v => c.AdaptToBackground = v));
+        p.Children.Add(_k.Section("behavior"));
+        p.Children.Add(_k.Row("Pose", _k.Dropdown(["auto", "sit", "sleep"], c.Pose, v => c.Pose = v)));
+        p.Children.Add(_k.Hint("\"auto\" sits and takes random naps.", Kit.RowIndent));
+        p.Children.Add(_k.Toggle("Thought bubble", c.Thoughts, v => c.Thoughts = v));
+        p.Children.Add(_k.Toggle("Squish when clicked", c.ClickReactions, v => c.ClickReactions = v));
+        p.Children.Add(_k.Toggle("Mood follows CPU load", c.Moods, v => c.Moods = v));
+        p.Children.Add(_k.Toggle("Peek over notifications that cover it", c.PeekOverPopups, v => c.PeekOverPopups = v));
+        p.Children.Add(_k.Toggle("Get out of the way of fullscreen apps", c.AvoidFullscreen, v => c.AvoidFullscreen = v));
+        p.Children.Add(_k.Toggle("Run when changing screens", c.RunBetweenScreens, v => c.RunBetweenScreens = v));
 
-        p.Children.Add(Header("Kitten"));
-        p.Children.Add(Check("A tiny second cat that keeps this one company", c.Kitten.Enabled, v => c.Kitten.Enabled = v));
-        p.Children.Add(Row("Kitten size", SliderBox(0.4, 1, c.Kitten.Scale, 0.05, v => $"{v:0.00}×", v => c.Kitten.Scale = v)));
-        p.Children.Add(Row("Leaps every (s)", RangeBox(c.Kitten.JumpEverySeconds, v => c.Kitten.JumpEverySeconds = v)));
-        p.Children.Add(Hint("Now and then it leaps over the big cat to its other side."));
-        return Scroll(p);
+        p.Children.Add(_k.Section("kitten"));
+        p.Children.Add(_k.Toggle("A tiny second cat that keeps this one company", c.Kitten.Enabled, v => c.Kitten.Enabled = v));
+        p.Children.Add(_k.Row("Kitten size", _k.Slider(0.4, 1, c.Kitten.Scale, 0.05, v => $"{v:0.00}×", v => c.Kitten.Scale = v)));
+        p.Children.Add(_k.Row("Leaps every (s)", _k.Range(c.Kitten.JumpEverySeconds, v => c.Kitten.JumpEverySeconds = v)));
+        p.Children.Add(_k.Hint("Now and then it leaps over the big cat to its other side.", Kit.RowIndent));
     }
 
-    private UIElement AdvancedTab()
+    private void LocalSendTab(StackPanel p)
     {
-        var p = Page();
-        p.Children.Add(Header("Sensors"));
-        p.Children.Add(Row("Update every (ms)", NumberBox(_cfg.PollIntervalMs, v => _cfg.PollIntervalMs = Math.Max(200, v))));
-        p.Children.Add(Row("GPU", EditableCombo(["auto"], _cfg.Gpu, v => _cfg.Gpu = v)));
-        p.Children.Add(Hint("\"auto\" prefers a discrete GPU; otherwise part of the GPU's name."));
+        var l = _cfg.Cat.LocalSend;
+        p.Children.Add(_k.Section("menu", first: true));
+        p.Children.Add(_k.Toggle("Click the cat for a LocalSend menu", l.Enabled, v => l.Enabled = v));
+        p.Children.Add(_k.Hint("Drop files on the cat, or use [add] in the menu to pick a file or write a message, then click a device to send. " +
+                               "Ctrl+click only pats the cat.", Kit.ToggleIndent));
 
-        p.Children.Add(Header("Takes effect after a restart"));
-        p.Children.Add(Check("Run as admin (CPU temps, clocks, power, fans)", _cfg.RequireAdmin, v => _cfg.RequireAdmin = v));
-        p.Children.Add(Check("Software rendering (lowest GPU use)", _cfg.SoftwareRendering, v => _cfg.SoftwareRendering = v));
-        p.Children.Add(Check("Tray icon", _cfg.TrayIcon, v => _cfg.TrayIcon = v));
-        p.Children.Add(Hint("Without the tray icon this window can only be reached by editing config.json."));
-
-        // Only when running from a clone of the repository: that is what gets updated.
-        if (FindUpdater() is { } updater)
-        {
-            p.Children.Add(Header("Update"));
-            var update = new Button
-            {
-                Content = "Update and restart", Padding = new Thickness(10, 3, 10, 3),
-                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6),
-            };
-            update.Click += (_, _) => Update(updater);
-            p.Children.Add(update);
-            p.Children.Add(Hint("Gets the latest version from git, rebuilds and starts again. Needs git and the .NET SDK."));
-        }
-        return Scroll(p);
+        p.Children.Add(_k.Section("receiving"));
+        p.Children.Add(_k.Toggle("Receive files on the cat", l.Receive, v => l.Receive = v));
+        p.Children.Add(_k.Hint("Needs the menu above on, and the LocalSend app closed on this PC (both use the same port). " +
+                               "Adds an inbound firewall rule for this program, the port and the local network only; " +
+                               "it is removed when you turn this off.", Kit.ToggleIndent));
     }
 
     // --- updating --------------------------------------------------------------------------
@@ -346,209 +431,6 @@ public sealed class SettingsWindow : Window
         }
         Close(); // saves what's pending
         Application.Current.Shutdown();
-    }
-
-    // --- building blocks -------------------------------------------------------------------
-
-    private static TabItem Tab(string header, UIElement content) => new() { Header = header, Content = content };
-
-    private static StackPanel Page() => new() { Margin = new Thickness(14, 10, 14, 14) };
-
-    private static ScrollViewer Scroll(UIElement content) =>
-        new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-
-    private static TextBlock Header(string text) => new()
-    {
-        Text = text, FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, 16, 0, 6),
-    };
-
-    private static TextBlock Hint(string text) => new()
-    {
-        Text = text, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6),
-    };
-
-    private static Grid Row(string label, UIElement control)
-    {
-        var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-        grid.Children.Add(text);
-        Grid.SetColumn(control, 1);
-        grid.Children.Add(control);
-        return grid;
-    }
-
-    private static Button FooterButton(string text, RoutedEventHandler click)
-    {
-        var b = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(6, 0, 0, 0) };
-        b.Click += click;
-        return b;
-    }
-
-    private static Button ArrowButton(string glyph, bool enabled, Action click)
-    {
-        var b = new Button
-        {
-            Content = glyph, Width = 26, Margin = new Thickness(4, 0, 0, 0), IsEnabled = enabled,
-            FontSize = 9, Padding = new Thickness(0, 2, 0, 2),
-        };
-        b.Click += (_, _) => click();
-        return b;
-    }
-
-    private CheckBox Check(string text, bool value, Action<bool> set, double margin = 4)
-    {
-        var cb = new CheckBox
-        {
-            Content = text, IsChecked = value, Margin = new Thickness(0, margin, 0, margin),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        cb.Checked += (_, _) => { set(true); Changed(); };
-        cb.Unchecked += (_, _) => { set(false); Changed(); };
-        return cb;
-    }
-
-    private ComboBox Combo(IEnumerable<string> items, string value, Action<string> set)
-    {
-        var list = items.ToList();
-        var match = list.FirstOrDefault(i => string.Equals(i, value, StringComparison.OrdinalIgnoreCase));
-        if (match is null) list.Add(match = value); // keep a hand-written value selectable
-        var cb = new ComboBox { ItemsSource = list, SelectedItem = match };
-        cb.SelectionChanged += (_, _) =>
-        {
-            if (cb.SelectedItem is string s) { set(s); Changed(); }
-        };
-        return cb;
-    }
-
-    private ComboBox EditableCombo(IEnumerable<string> items, string value, Action<string> set)
-    {
-        var cb = new ComboBox { ItemsSource = items.ToList(), IsEditable = true, Text = value };
-        var last = value;
-        // Also fires when the template first fills its text box; only real edits count.
-        cb.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) =>
-        {
-            var text = cb.Text.Trim();
-            if (text.Length == 0 || text == last) return;
-            last = text;
-            set(text);
-            Changed();
-        }));
-        return cb;
-    }
-
-    private UIElement SliderBox(double min, double max, double value, double step, Func<double, string> format, Action<double> set)
-    {
-        var label = new TextBlock { Width = 48, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        var slider = new Slider
-        {
-            Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), TickFrequency = step,
-            IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center,
-        };
-        label.Text = format(slider.Value);
-        slider.ValueChanged += (_, e) =>
-        {
-            double v = Math.Round(e.NewValue, 2);
-            label.Text = format(v);
-            set(v);
-            Changed();
-        };
-        var panel = new DockPanel();
-        DockPanel.SetDock(label, Dock.Right);
-        panel.Children.Add(label);
-        panel.Children.Add(slider);
-        return panel;
-    }
-
-    private TextBox NumberBox(int value, Action<int> set)
-    {
-        var box = new TextBox { Text = value.ToString(CultureInfo.InvariantCulture), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
-        box.TextChanged += (_, _) =>
-        {
-            if (int.TryParse(box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)) { set(v); Changed(); }
-        };
-        return box;
-    }
-
-    private TextBox DecimalBox(double value, Action<double> set)
-    {
-        var box = new TextBox { Text = value.ToString(CultureInfo.CurrentCulture), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
-        box.TextChanged += (_, _) =>
-        {
-            var text = box.Text.Trim();
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out double v)
-                || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
-            {
-                set(v);
-                Changed();
-            }
-        };
-        return box;
-    }
-
-    /// <summary>A "min to max" pair of whole numbers, saved as [min, max].</summary>
-    private UIElement RangeBox(List<double> value, Action<List<double>> set)
-    {
-        int min = (int)(value.Count > 0 ? value[0] : 0), max = (int)(value.Count > 1 ? value[1] : min);
-        var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        var from = NumberBox(min, v => { min = v; set([min, max]); });
-        var to = NumberBox(max, v => { max = v; set([min, max]); });
-        from.Width = to.Width = 60;
-        panel.Children.Add(from);
-        panel.Children.Add(new TextBlock { Text = "to", Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-        panel.Children.Add(to);
-        return panel;
-    }
-
-    /// <summary>
-    /// A hex color field with a swatch; only valid colors are saved. Clicking the swatch opens a
-    /// color picker that previews live and puts the old color back on Cancel.
-    /// </summary>
-    private UIElement ColorBox(string value, string defaultValue, Action<string> set)
-    {
-        var swatch = new Border
-        {
-            Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(3),
-            BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
-            Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Pick a color",
-        };
-        var box = new TextBox { Text = value, Width = 110, VerticalContentAlignment = VerticalAlignment.Center };
-        swatch.MouseLeftButtonUp += (_, _) =>
-        {
-            var before = box.Text;
-            var picker = new ColorPickerWindow(TryColor(before.Trim()) ?? Colors.White, TryColor(defaultValue) ?? Colors.White,
-                c => box.Text = Hex(c)) { Owner = this };
-            if (picker.ShowDialog() != true) box.Text = before;
-        };
-        void Paint()
-        {
-            var color = TryColor(box.Text.Trim());
-            swatch.Background = color is { } c ? new SolidColorBrush(c) : Brushes.Transparent;
-            box.Foreground = color is null ? Brushes.IndianRed : SystemColors.ControlTextBrush;
-        }
-        Paint();
-        box.TextChanged += (_, _) =>
-        {
-            Paint();
-            var text = box.Text.Trim();
-            if (TryColor(text) is null) return;
-            set(text);
-            Changed();
-        };
-        var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        panel.Children.Add(swatch);
-        panel.Children.Add(box);
-        return panel;
-    }
-
-    private static string Hex(Color c) =>
-        c.A == 255 ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
-
-    private static Color? TryColor(string s)
-    {
-        try { return (Color)ColorConverter.ConvertFromString(s); }
-        catch { return null; }
     }
 
     private static string Percent(double v) => $"{v * 100:0}%";

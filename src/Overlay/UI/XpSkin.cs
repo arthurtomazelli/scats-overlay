@@ -45,7 +45,8 @@ internal static class XpSkin
     private static readonly Brush Chunk = Gradient(90, ("#ACF5A8", 0), ("#2EC52A", .5), ("#8FE88B", 1));
 
     /// <summary>The whole popup: blue title bar with its red close button, and the beige dialog under it.</summary>
-    public static FrameworkElement Window(TextBlock caption, Action close, UIElement tabs, UIElement page)
+    public static FrameworkElement Window(TextBlock caption, Action close, UIElement tabs, UIElement page,
+        Action? drag = null, bool tail = true)
     {
         var bar = new DockPanel { Margin = new Thickness(8, 0, 5, 0) };
         var x = CloseBox(21, 9, close);
@@ -71,6 +72,7 @@ internal static class XpSkin
 
         var window = new DockPanel();
         var title = new Border { Height = 30, Background = TitleBar, CornerRadius = new CornerRadius(6, 6, 0, 0), Child = bar };
+        if (drag is not null) title.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) drag(); };
         DockPanel.SetDock(title, Dock.Top);
         window.Children.Add(title);
         window.Children.Add(new Border
@@ -82,7 +84,7 @@ internal static class XpSkin
             Background = FrameBlue, BorderBrush = FrameEdge, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7, 7, 0, 0), Child = window,
             // As far above the cat as the default skin's box.
-            Margin = new Thickness(0, 0, 0, PixelBox.Tail),
+            Margin = new Thickness(0, 0, 0, tail ? PixelBox.Tail : 0),
         };
     }
 
@@ -116,7 +118,7 @@ internal static class XpSkin
         return tab;
     }
 
-    public static FrameworkElement Button(string text, Action click)
+    public static FrameworkElement Button(string text, Action click, double minWidth = 64)
     {
         var inner = new Border
         {
@@ -130,7 +132,7 @@ internal static class XpSkin
         // One size for all, so columns of buttons line up.
         var button = new Border
         {
-            MinWidth = 64, Height = ButtonHeight, Margin = new Thickness(6, 0, 0, 0), Background = ButtonFace,
+            MinWidth = minWidth, Height = ButtonHeight, Margin = new Thickness(6, 0, 0, 0), Background = ButtonFace,
             BorderBrush = ButtonEdge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
             VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, Child = inner,
         };
