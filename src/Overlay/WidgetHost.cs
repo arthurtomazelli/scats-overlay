@@ -60,7 +60,10 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         _modes = new ModeController(this, new NullGameDetector(), Cfg.GameMode.Enabled && Cfg.WidgetWanted);
 
         if (Cfg.TrayIcon)
+        {
             _tray = new TrayIcon(OpenSettings, OpenConfig, _config.Reload, DumpSensors, on => _modes.Preview = on, () => Application.Current.Shutdown());
+            _tray.SetDog(Cfg.Cat.Dog);
+        }
 
         var dispatcher = Application.Current.Dispatcher;
         _config.Changed += () => dispatcher.BeginInvoke(OnConfigChanged);
@@ -167,6 +170,8 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         foreach (var c in _cats) c.ApplyConfig(Cfg.Cat, CatWindow.TintFor(Cfg));
         foreach (var k in _kittens) k.ApplyConfig(Cfg.Cat);
         _modes!.SetEnabled(Cfg.GameMode.Enabled && Cfg.WidgetWanted);
+        _tray?.SetDog(Cfg.Cat.Dog);
+        _settings?.SetDog(Cfg.Cat.Dog);
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
@@ -285,11 +290,19 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
             {
                 _catMenu.Hide();
                 cat.ToggleParked();
-            }, _catMenu.DropOn);
+            }, _catMenu.DropOn, _ => ToggleDog());
             spot.Show();
             _catSpots.Add(spot);
         }
         SyncReceiver(want);
+    }
+
+    /// <summary>The secret: the cat becomes a dog, or the dog a cat. Saved, so it stays that way.</summary>
+    private void ToggleDog()
+    {
+        var next = _config.CloneCurrent();
+        next.Cat.Dog = !next.Cat.Dog;
+        _config.Save(next);
     }
 
     /// <summary>Receiving, and the firewall rule for it, follow the settings.</summary>

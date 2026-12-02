@@ -27,8 +27,12 @@ internal static class CatStyle
     public static Brush Good { get; private set; } = Brushes.LightGreen;
     public static Brush Fill { get; private set; } = Brushes.Black;
 
+    /// <summary>Flash mode: the cat is a dog, and the little silhouette in the XP title bar follows.</summary>
+    public static bool Dog { get; private set; }
+
     public static void Apply(WidgetConfig cfg)
     {
+        Dog = cfg.Cat.Dog;
         Xp = XpSkin.Is(cfg.Cat);
         if (Xp)
         {

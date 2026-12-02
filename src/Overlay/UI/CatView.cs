@@ -90,7 +90,10 @@ public sealed class CatView : FrameworkElement
     ];
 
     /// <summary>The paw row of the peeking pose, which rests on the edge it peeks over.</summary>
-    public const int PeekEdgeRow = 6;
+    private const int CatPeekEdgeRow = 6;
+
+    /// <summary>The paw row of the pose it peeks in now: the dog's head is a row taller, so its paws sit a row lower.</summary>
+    public int PeekEdgeRow => _dog ? DogSprites.PeekEdgeRow : CatPeekEdgeRow;
 
     // Tail poses as (row, col) blocks, base to tip.
     private static readonly (int R, int C)[][] TailPoses =
@@ -416,6 +419,23 @@ public sealed class CatView : FrameworkElement
 
     public bool IsJumping => _jumping;
 
+    /// <summary>The secret alternative to the cat: every pose is drawn from <see cref="DogSprites"/>.</summary>
+    public bool Dog
+    {
+        get => _dog;
+        set
+        {
+            if (value == _dog) return;
+            _dog = value;
+            _phrase = null;
+            InvalidateVisual();
+        }
+    }
+
+    private bool _dog;
+
+    private (int R, int C)[][] Tails => _dog ? (_asleep ? DogSprites.SleepingTailPoses : DogSprites.TailPoses) : _asleep ? SleepingTailPoses : TailPoses;
+
     /// <summary>Mid-leap: drawn stretched out, like the widest stride of the gallop.</summary>
     public void SetJumping(bool jumping)
     {
@@ -634,7 +654,7 @@ public sealed class CatView : FrameworkElement
 
         if (--_nextTailMove <= 0)
         {
-            var poses = _asleep ? SleepingTailPoses : TailPoses;
+            var poses = Tails;
             _tailPose = _tailPose == 0 ? _rng.Next(1, poses.Length) : 0;
             _nextTailMove = _asleep ? (_tailPose == 0 ? _rng.Next(80, 200) : 8)
                 : _mood switch
@@ -694,7 +714,7 @@ public sealed class CatView : FrameworkElement
 
     private string PickPhrase()
     {
-        var pool = _livePhrases.Count > 0 && _rng.Next(3) == 0 ? _livePhrases : Phrases;
+        var pool = _livePhrases.Count > 0 && _rng.Next(3) == 0 ? _livePhrases : _dog ? DogSprites.Phrases : Phrases;
         var p = pool[_rng.Next(pool.Count)];
         return p.Length > MaxBubbleChars ? p[..MaxBubbleChars] : p;
     }
@@ -714,10 +734,13 @@ public sealed class CatView : FrameworkElement
 
         if (_flipped) dc.PushTransform(new ScaleTransform(-1, 1, Pivot, 0));
         bool squished = _squished && !_asleep;
-        var silhouette = _peeking ? (squished ? SquishedPeekingSilhouette : PeekingSilhouette)
+        var silhouette = _dog
+            ? _peeking ? (squished ? DogSprites.SquishedPeeking : DogSprites.Peeking)
+                : _asleep ? DogSprites.Sleeping : squished ? DogSprites.Squished : DogSprites.Sitting
+            : _peeking ? (squished ? SquishedPeekingSilhouette : PeekingSilhouette)
             : _asleep ? SleepingSilhouette : squished ? SquishedSilhouette : Silhouette;
         // Peeking, the tail is hidden behind whatever it peeks over.
-        (int R, int C)[] tail = _peeking ? [] : (_asleep ? SleepingTailPoses : TailPoses)[_tailPose];
+        (int R, int C)[] tail = _peeking ? [] : Tails[_tailPose];
         bool squint = _asleep || squished || _blinkFrames > 0;
         for (int r = 0; r < Rows; r++)
         {
@@ -726,6 +749,8 @@ public sealed class CatView : FrameworkElement
                 char cell = silhouette[r][c];
                 if (_peeking && r == PeekEdgeRow && !_peekPaws) continue;
                 if (cell == '#') Block(dc, r, c);
+                else if (_dog && cell is 'x' or 'n')
+                    dc.DrawRectangle(cell == 'x' ? DogSprites.Ear : DogSprites.Nose, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
                 else if (cell == 'e' && squint)
                 {
                     // Fill the eye hole except a slit: thin mid-blink, thinner still when asleep.
@@ -741,7 +766,13 @@ public sealed class CatView : FrameworkElement
 
         foreach (var (r, c) in tail)
         {
-            if (_asleep) TailBlock(dc, silhouette, r, c);
+            if (_dog)
+            {
+                // The dog's tail has its own color, and stays out of blocks the body already fills.
+                if (silhouette[r][c] == '.')
+                    dc.DrawRectangle(DogSprites.Tail, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
+            }
+            else if (_asleep) TailBlock(dc, silhouette, r, c);
             else Block(dc, r, c);
         }
 
@@ -768,15 +799,24 @@ public sealed class CatView : FrameworkElement
     /// </summary>
     private void DrawRun(DrawingContext dc)
     {
-        var frame = RunFrames[_jumping ? LeapFrame : _runFrame % RunFrames.Length];
+        var frames = _dog ? DogSprites.RunFrames : RunFrames; // the dog's gallop has its own length
+        var frame = frames[_jumping ? LeapFrame : _runFrame % frames.Length];
         double s = _px, bottom = _top + Rows * _px;
         if (_flipped) dc.PushTransform(new ScaleTransform(-1, 1, RunSpriteLeft + RunSpriteWidth / 2, 0));
         for (int r = 0; r < frame.Length; r++)
         {
             double y = bottom - (frame.Length - r) * s;
             for (int c = 0; c < frame[r].Length; c++)
-                if (frame[r][c] == '#')
-                    dc.DrawRectangle(_brushes[_shade[r % Rows, c % Cols]], null, new Rect(RunSpriteLeft + c * s, y, s, s));
+            {
+                char cell = frame[r][c];
+                Brush? brush = cell == '#' ? _brushes[_shade[r % Rows, c % Cols]]
+                    : _dog && cell == 'x' ? DogSprites.Ear
+                    : _dog && cell == 'n' ? DogSprites.Nose
+                    : _dog && cell == 't' ? DogSprites.Tail
+                    : null;
+                if (brush is not null)
+                    dc.DrawRectangle(brush, null, new Rect(RunSpriteLeft + c * s, y, s, s));
+            }
         }
         if (_flipped) dc.Pop();
     }

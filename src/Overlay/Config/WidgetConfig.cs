@@ -80,6 +80,8 @@ public sealed class ExternalConfig
 public sealed class CatConfig
 {
     public bool Enabled { get; set; } = true;
+    /// <summary>A secret: the cat is a dog instead. Not in the settings window; typing "flash" while the cat is tucked down toggles it.</summary>
+    public bool Dog { get; set; }
     /// <summary>"primary", "all", or 1-based monitor numbers like "1,2".</summary>
     public string Monitors { get; set; } = "primary";
     /// <summary>Distance from the right edge of the screen, in DIPs.</summary>

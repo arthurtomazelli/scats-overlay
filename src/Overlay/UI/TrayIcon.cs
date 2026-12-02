@@ -9,11 +9,12 @@ namespace Overlay.UI;
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly Icon _image;
+    private readonly Icon _cat, _dog;
 
     public TrayIcon(Action openSettings, Action openConfig, Action reload, Action dumpSensors, Action<bool> previewGameOverlay, Action exit)
     {
-        _image = LoadIcon();
+        _cat = AppIcons.Load(false, SystemInformation.SmallIconSize);
+        _dog = AppIcons.Load(true, SystemInformation.SmallIconSize);
         var preview = new ToolStripMenuItem("Preview game overlay") { CheckOnClick = true };
         preview.CheckedChanged += (_, _) => previewGameOverlay(preview.Checked);
 
@@ -28,23 +29,20 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
 
-        _icon = new NotifyIcon { Icon = _image, Text = "Hardware widget", ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = _cat, Text = "Hardware widget", ContextMenuStrip = menu, Visible = true };
         _icon.DoubleClick += (_, _) => openSettings();
     }
 
-    public void ShowMessage(string text) => _icon.ShowBalloonTip(3000, "Hardware widget", text, ToolTipIcon.None);
+    /// <summary>The cat's icon, or the dog's while flash mode is on.</summary>
+    public void SetDog(bool dog) => _icon.Icon = dog ? _dog : _cat;
 
-    /// <summary>The cat, embedded as cat.ico (also the exe's icon, so the taskbar matches).</summary>
-    private static Icon LoadIcon()
-    {
-        using var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream("cat.ico")!;
-        return new Icon(stream, SystemInformation.SmallIconSize);
-    }
+    public void ShowMessage(string text) => _icon.ShowBalloonTip(3000, "Hardware widget", text, ToolTipIcon.None);
 
     public void Dispose()
     {
         _icon.Visible = false;
         _icon.Dispose();
-        _image.Dispose();
+        _cat.Dispose();
+        _dog.Dispose();
     }
 }

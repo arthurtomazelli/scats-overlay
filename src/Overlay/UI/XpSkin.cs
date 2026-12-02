@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using Overlay.Config;
 
@@ -94,12 +95,47 @@ internal static class XpSkin
         VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>A little white cat's head for the title bar.</summary>
-    private static UIElement CatIcon() => new Path
+    /// <summary>A little white cat's head for the title bar (no eyes); flash mode gets the dog's, all white, with eyes.</summary>
+    private static UIElement CatIcon() => CatStyle.Dog ? DogIcon() : new Path
     {
         Data = Geometry.Parse("M0,0 L4,4 L10,4 L14,0 L14,11 Q14,14 11,14 L3,14 Q0,14 0,11 Z"),
         Fill = Brushes.White, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center,
     };
+
+    /// <summary>
+    /// The dog's head, cell for cell from its sitting sprite: all white, with eyes and the one-cell neck between ear and body. A tiny bitmap
+    /// scaled by whole pixels, so the edges stay crisp (blocks of fractional size smear).
+    /// </summary>
+    private static UIElement DogIcon()
+    {
+        const int rows = 7, first = 1, last = 11, cell = 2;
+        int w = last - first + 1;
+        var pixels = new byte[w * rows * 4];
+        for (int y = 0; y < rows; y++)
+            for (int x = 0; x < w; x++)
+            {
+                char c = DogSprites.Sitting[y][x + first];
+                if (c == '.' || c == 'n') continue; // the gap under each ear stays (the neck); the nose is cut out
+                int i = (y * w + x) * 4;
+                // BGRA: eyes dark blue, ears tan, the rest white.
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = c switch
+                {
+                    'e' => ((byte)215, (byte)61, (byte)0),
+                    'x' => ((byte)151, (byte)187, (byte)205),
+                    _ => ((byte)255, (byte)255, (byte)255),
+                };
+                pixels[i + 3] = 255;
+            }
+        var bitmap = BitmapSource.Create(w, rows, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
+        bitmap.Freeze();
+        var image = new Image
+        {
+            Source = bitmap, Width = w * cell, Height = rows * cell, Stretch = Stretch.Fill,
+            SnapsToDevicePixels = true, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center,
+        };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+        return image;
+    }
 
     public static FrameworkElement Tab(string title, bool chosen, Action click)
     {

@@ -38,7 +38,7 @@ public abstract class CatPopupWindow : Window
     protected virtual bool Parked => false;
 
     /// <summary>Height of the peeking pose above the edge its paws rest on, in DIPs.</summary>
-    protected double PeekingHeight => (CatView.PeekEdgeRow + 1) * _cat.BlockSize;
+    protected double PeekingHeight => (_cat.PeekEdgeRow + 1) * _cat.BlockSize;
 
     /// <summary>
     /// A popup is over its spot and it stays on the floor under it (leaning away, or about to):
@@ -292,7 +292,7 @@ public abstract class CatPopupWindow : Window
         double px = _cat.BlockSize * scale;
         double homeY = BottomY(area, scale);
         // The floor: still peeking, paws resting on the taskbar, the rest of it behind it.
-        double floorY = area.Bottom - (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+        double floorY = area.Bottom - (_cat.GridTop + (_cat.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
 
         if (_peek == PeekPhase.Jumping)
         {
@@ -382,8 +382,8 @@ public abstract class CatPopupWindow : Window
 
         // Up: the paw row's bottom on the edge. Down: even the ear tips are below it. It rides
         // the edge down, but never below the floor.
-        double upY = _edge - (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
-        double downY = upY + (CatView.PeekEdgeRow + 1) * px;
+        double upY = _edge - (_cat.GridTop + (_cat.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+        double downY = upY + (_cat.PeekEdgeRow + 1) * px;
         double eased = 1 - (1 - _peekLift) * (1 - _peekLift);
         _peekY = Math.Min(downY + (upY - downY) * eased, floorY);
 
@@ -569,7 +569,7 @@ public abstract class CatPopupWindow : Window
     protected void StartJump(System.Drawing.Rectangle card, double scale, System.Drawing.Rectangle area)
     {
         _card = card;
-        double paws = (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+        double paws = (_cat.GridTop + (_cat.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
         _jumpFromX = _peekX;
         _jumpFromY = _peekY;
         _jumpToX = PeekXFor(card, area, scale);
@@ -613,7 +613,7 @@ public abstract class CatPopupWindow : Window
             return;
         }
         _card = card;
-        double paws = (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+        double paws = (_cat.GridTop + (_cat.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
         double y1 = Math.Min(card.Top - paws, floorY);
         _jumpT = Math.Min(1, _jumpT + dt / _jumpDur);
         _peekX = (int)Math.Round(_jumpFromX + (_jumpToX - _jumpFromX) * EaseOut(_jumpT / 0.75));
@@ -751,7 +751,7 @@ public abstract class CatPopupWindow : Window
         _fallSpeed += FallGravityDip * dt;
         _peekY = Math.Min(floorY, _peekY + _fallSpeed * dt * scale);
         // Nothing to hide behind any more: the edge just follows its paws.
-        _edge = _peekY + (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+        _edge = _peekY + (_cat.GridTop + (_cat.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
         if (_peekY >= floorY)
         {
             Land(Environment.TickCount64, floorY, area, scale);

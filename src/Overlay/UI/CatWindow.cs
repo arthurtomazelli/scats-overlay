@@ -184,7 +184,7 @@ public sealed class CatWindow : CatPopupWindow
             if (!IsPeeking) return new(MoveKind.Seated, ScreenName, 0, RunDir, 0, 0, false, false, -1, 0, 0);
 
             var area = Screens.ByName(ScreenName).WorkingArea;
-            double paws = (_cat.GridTop + (CatView.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
+            double paws = (_cat.GridTop + (_cat.PeekEdgeRow + 1) * _cat.BlockSize) * scale;
             double floorY = area.Bottom - paws, homeY = BottomY(area, scale);
             double getUp = _peek is PeekPhase.GettingUp or PeekPhase.HoppingHome && floorY > homeY
                 ? Math.Clamp((floorY - _peekY) / (floorY - homeY), 0, 1) : -1;
@@ -294,6 +294,7 @@ public sealed class CatWindow : CatPopupWindow
         // Start from the soft tint; UpdateTone moves to the right color within a couple of seconds.
         _currentColor = _targetColor = tint;
         _cat.Flipped = cfg.Flip;
+        _cat.Dog = cfg.Dog;
         _cat.Configure(cfg, VisualTreeHelper.GetDpi(this).PixelsPerDip, tint);
         double room = LeanRoomBlocks * _cat.BlockSize;
         _cat.Margin = new Thickness(room, 0, room, 0);

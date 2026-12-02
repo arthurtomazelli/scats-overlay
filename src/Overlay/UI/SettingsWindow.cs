@@ -42,12 +42,20 @@ public sealed class SettingsWindow : Window
     private int _tab;
     private bool _confirmReset;
 
+    /// <summary>Flash mode changed while this is open: follow it (and keep it, whatever is saved from here).</summary>
+    public void SetDog(bool dog)
+    {
+        _cfg.Cat.Dog = dog;
+        AppIcons.Apply(this, dog);
+    }
+
     public SettingsWindow(ConfigStore store, Action openJson, Func<IReadOnlyList<ExternalRow>> externalRows)
     {
         _externalRows = externalRows;
         _store = store;
         _openJson = openJson;
         _cfg = store.CloneCurrent();
+        SourceInitialized += (_, _) => AppIcons.Apply(this, _cfg.Cat.Dog);
 
         Title = "Overlay settings";
         Width = 540;

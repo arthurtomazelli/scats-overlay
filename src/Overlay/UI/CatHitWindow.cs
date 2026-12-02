@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -26,11 +27,27 @@ internal sealed class CatHitWindow : Window
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    // A secret: right after the cat is tucked down (right click) it holds the keyboard for a few
+    // seconds, and typing this turns it into the dog (and back). Only keys sent to this window are
+    // seen, only while it holds the keyboard, and only the last few letters are kept in memory.
+    private const string Secret = "flash";
+    private static readonly TimeSpan ListenFor = TimeSpan.FromSeconds(6);
+
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private readonly DispatcherTimer _listen = new() { Interval = ListenFor };
+    private readonly System.Text.StringBuilder _typed = new();
     private IntPtr _hwnd;
+    private IntPtr _previous;
+    private bool _listening;
 
     public CatHitWindow(CatWindow cat, Action<CatWindow> clicked, Action<CatWindow> rightClicked,
-        Action<CatWindow, string[]> dropped)
+        Action<CatWindow, string[]> dropped, Action<CatWindow> secret)
     {
         Cat = cat;
         WindowStyle = WindowStyle.None;
@@ -50,7 +67,14 @@ internal sealed class CatHitWindow : Window
             // With Ctrl it's only a pat: the cat squishes (it sees every click) and no menu opens.
             if (GetAsyncKeyState(VK_CONTROL) >= 0) clicked(Cat);
         };
-        MouseRightButtonUp += (_, _) => rightClicked(Cat);
+        MouseRightButtonUp += (_, _) =>
+        {
+            rightClicked(Cat);
+            BeginListening();
+        };
+        PreviewKeyDown += (_, e) => OnKey(e, secret);
+        Deactivated += (_, _) => EndListening(restoreFocus: false);
+        _listen.Tick += (_, _) => EndListening(restoreFocus: true);
 
         SourceInitialized += (_, _) =>
         {
@@ -65,6 +89,59 @@ internal sealed class CatHitWindow : Window
     }
 
     public CatWindow Cat { get; }
+
+    /// <summary>Takes the keyboard for a few seconds (this window is normally never activated).</summary>
+    private void BeginListening()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        if (!_listening) _previous = GetForegroundWindow();
+        _listening = true;
+        _typed.Clear();
+        long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, (IntPtr)(ex & ~(long)WS_EX_NOACTIVATE));
+        Focusable = true;
+        _listen.Stop();
+        _listen.Start();
+        Activate();
+        Focus();
+    }
+
+    private void EndListening(bool restoreFocus)
+    {
+        if (!_listening) return;
+        _listening = false;
+        _listen.Stop();
+        _typed.Clear();
+        long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, (IntPtr)(ex | WS_EX_NOACTIVATE));
+        Focusable = false;
+        // Hand the keyboard back to what had it, if nothing else has taken it since.
+        if (restoreFocus && _previous != IntPtr.Zero && GetForegroundWindow() == _hwnd) SetForegroundWindow(_previous);
+    }
+
+    private void OnKey(KeyEventArgs e, Action<CatWindow> secret)
+    {
+        if (!_listening) return;
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Escape)
+        {
+            EndListening(restoreFocus: true);
+            return;
+        }
+        if (key is < Key.A or > Key.Z)
+        {
+            _typed.Clear();
+            return;
+        }
+        _typed.Append((char)('a' + (key - Key.A)));
+        if (_typed.Length > Secret.Length) _typed.Remove(0, _typed.Length - Secret.Length);
+        _listen.Stop(); // every key buys a few more seconds
+        _listen.Start();
+        if (_typed.ToString() != Secret) return;
+        EndListening(restoreFocus: true);
+        secret(Cat);
+    }
 
     private void Follow()
     {
