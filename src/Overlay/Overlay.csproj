@@ -28,6 +28,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\cat.ico" LogicalName="cat.ico" />
     <EmbeddedResource Include="Assets\dog.ico" LogicalName="dog.ico" />
+    <EmbeddedResource Include="Assets\zeus.ico" LogicalName="zeus.ico" />
   </ItemGroup>
 
   <ItemGroup>

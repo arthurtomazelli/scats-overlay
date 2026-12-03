@@ -434,6 +434,33 @@ public sealed class CatView : FrameworkElement
 
     private bool _dog;
 
+    /// <summary>Zeus, a black and white shih tzu: the dog in other colors (only while <see cref="Dog"/>).</summary>
+    public bool Zeus
+    {
+        get => _zeus;
+        set
+        {
+            if (value == _zeus) return;
+            _zeus = value;
+            InvalidateVisual();
+        }
+    }
+
+    private bool _zeus;
+
+    private bool IsZeus => _dog && _zeus;
+    private Brush EarBrush => IsZeus ? DogSprites.ZeusEar : DogSprites.Ear;
+    private Brush NoseBrush => IsZeus ? DogSprites.ZeusNose : DogSprites.Nose;
+    private Brush DogTailBrush => IsZeus ? DogSprites.ZeusTail : DogSprites.Tail;
+    private string[] Skin(string[] grid) => IsZeus ? DogSprites.Zeus(grid) : grid;
+
+    /// <summary>A small white shine in the upper right corner of an eye cell.</summary>
+    private static void DrawGlint(DrawingContext dc, double x, double y, double size)
+    {
+        double g = Math.Max(1, Math.Round(size * 0.35)), pad = Math.Max(1, Math.Round(size * 0.12));
+        dc.DrawRectangle(DogSprites.Glint, null, new Rect(x + size - g - pad, y + pad, g, g));
+    }
+
     private (int R, int C)[][] Tails => _dog ? (_asleep ? DogSprites.SleepingTailPoses : DogSprites.TailPoses) : _asleep ? SleepingTailPoses : TailPoses;
 
     /// <summary>Mid-leap: drawn stretched out, like the widest stride of the gallop.</summary>
@@ -739,6 +766,7 @@ public sealed class CatView : FrameworkElement
                 : _asleep ? DogSprites.Sleeping : squished ? DogSprites.Squished : DogSprites.Sitting
             : _peeking ? (squished ? SquishedPeekingSilhouette : PeekingSilhouette)
             : _asleep ? SleepingSilhouette : squished ? SquishedSilhouette : Silhouette;
+        silhouette = Skin(silhouette);
         // Peeking, the tail is hidden behind whatever it peeks over.
         (int R, int C)[] tail = _peeking ? [] : Tails[_tailPose];
         bool squint = _asleep || squished || _blinkFrames > 0;
@@ -750,7 +778,12 @@ public sealed class CatView : FrameworkElement
                 if (_peeking && r == PeekEdgeRow && !_peekPaws) continue;
                 if (cell == '#') Block(dc, r, c);
                 else if (_dog && cell is 'x' or 'n')
-                    dc.DrawRectangle(cell == 'x' ? DogSprites.Ear : DogSprites.Nose, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
+                    dc.DrawRectangle(cell == 'x' ? EarBrush : NoseBrush, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
+                else if (_dog && DogSprites.ZeusBrush(cell, squint) is { } fur)
+                {
+                    dc.DrawRectangle(fur, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
+                    if (cell == 'E' && !squint) DrawGlint(dc, CellX(c), CellY(r), CellSize);
+                }
                 else if (cell == 'e' && squint)
                 {
                     // Fill the eye hole except a slit: thin mid-blink, thinner still when asleep.
@@ -770,7 +803,7 @@ public sealed class CatView : FrameworkElement
             {
                 // The dog's tail has its own color, and stays out of blocks the body already fills.
                 if (silhouette[r][c] == '.')
-                    dc.DrawRectangle(DogSprites.Tail, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
+                    dc.DrawRectangle(DogTailBrush, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
             }
             else if (_asleep) TailBlock(dc, silhouette, r, c);
             else Block(dc, r, c);
@@ -800,7 +833,7 @@ public sealed class CatView : FrameworkElement
     private void DrawRun(DrawingContext dc)
     {
         var frames = _dog ? DogSprites.RunFrames : RunFrames; // the dog's gallop has its own length
-        var frame = frames[_jumping ? LeapFrame : _runFrame % frames.Length];
+        var frame = Skin(frames[_jumping ? LeapFrame : _runFrame % frames.Length]);
         double s = _px, bottom = _top + Rows * _px;
         if (_flipped) dc.PushTransform(new ScaleTransform(-1, 1, RunSpriteLeft + RunSpriteWidth / 2, 0));
         for (int r = 0; r < frame.Length; r++)
@@ -810,12 +843,16 @@ public sealed class CatView : FrameworkElement
             {
                 char cell = frame[r][c];
                 Brush? brush = cell == '#' ? _brushes[_shade[r % Rows, c % Cols]]
-                    : _dog && cell == 'x' ? DogSprites.Ear
-                    : _dog && cell == 'n' ? DogSprites.Nose
-                    : _dog && cell == 't' ? DogSprites.Tail
+                    : _dog && DogSprites.ZeusBrush(cell, false) is { } fur ? fur
+                    : _dog && cell == 'x' ? EarBrush
+                    : _dog && cell == 'n' ? NoseBrush
+                    : _dog && cell == 't' ? DogTailBrush
                     : null;
                 if (brush is not null)
+                {
                     dc.DrawRectangle(brush, null, new Rect(RunSpriteLeft + c * s, y, s, s));
+                    if (_dog && cell == 'E') DrawGlint(dc, RunSpriteLeft + c * s, y, s);
+                }
             }
         }
         if (_flipped) dc.Pop();

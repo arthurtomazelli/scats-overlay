@@ -295,6 +295,7 @@ public sealed class CatWindow : CatPopupWindow
         _currentColor = _targetColor = tint;
         _cat.Flipped = cfg.Flip;
         _cat.Dog = cfg.Dog;
+        _cat.Zeus = cfg.Zeus;
         _cat.Configure(cfg, VisualTreeHelper.GetDpi(this).PixelsPerDip, tint);
         double room = LeanRoomBlocks * _cat.BlockSize;
         _cat.Margin = new Thickness(room, 0, room, 0);
@@ -408,7 +409,8 @@ public sealed class CatWindow : CatPopupWindow
     }
 
     private Color PickColor() =>
-        _cfg.AdaptToBackground && IsOverShellOrTerminal() ? _tint : _lightTint;
+        // Zeus's white chest stays white: no softer (greyer) tone over the desktop or terminals.
+        _cfg.AdaptToBackground && !(_cfg.Dog && _cfg.Zeus) && IsOverShellOrTerminal() ? _tint : _lightTint;
 
     /// <summary>True when the window under the cat is the desktop or a console/terminal window.</summary>
     private bool IsOverShellOrTerminal()

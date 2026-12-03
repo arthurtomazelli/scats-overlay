@@ -30,9 +30,13 @@ internal static class CatStyle
     /// <summary>Flash mode: the cat is a dog, and the little silhouette in the XP title bar follows.</summary>
     public static bool Dog { get; private set; }
 
+    /// <summary>With <see cref="Dog"/>: the dog is Zeus, in his own colors.</summary>
+    public static bool Zeus { get; private set; }
+
     public static void Apply(WidgetConfig cfg)
     {
         Dog = cfg.Cat.Dog;
+        Zeus = cfg.Cat.Zeus;
         Xp = XpSkin.Is(cfg.Cat);
         if (Xp)
         {

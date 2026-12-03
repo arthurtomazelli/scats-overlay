@@ -283,6 +283,88 @@ internal static class DogSprites
         ],
     ];
 
+    // ---- Zeus: the same dog, in a black and white shih tzu's colors ----
+    // Head cells: h the dark fur; g/G the two greys (light, dark) ringing the white goatee; w the white goatee and moustache; E an eye (black with a glint, the head's grey when shut).
+    private static Brush Fur(int r, int g, int b) => Freeze(new SolidColorBrush(Color.FromRgb((byte)r, (byte)g, (byte)b)));
+    private static readonly Brush FurDark = Fur(34, 33, 40), FurMid = Fur(58, 56, 64), FurLight = Fur(100, 98, 108);
+    private static readonly Brush RingLight = Fur(176, 174, 178), RingDark = Fur(118, 116, 124);
+    /// <summary>The little white shine in the corner of an open eye.</summary>
+    public static readonly Brush Glint = FurWhiteBrush();
+    private static Brush FurWhiteBrush() => Freeze(new SolidColorBrush(Color.FromArgb(150, 250, 250, 250))); // see-through, so the eye shows a little
+    private static readonly Brush EyeBlack = Fur(10, 10, 14);
+    private static readonly Brush FurWhite = Fur(240, 238, 234);
+    private static readonly Brush FurHalf = Fur(149, 147, 149); // halfway between FurMid and FurWhite
+    public static readonly Brush ZeusEar = Fur(30, 29, 36);
+    public static readonly Brush ZeusNose = Fur(14, 14, 18);
+    public static readonly Brush ZeusTail = Fur(238, 236, 232);
+
+    /// <summary>The brush of one of <see cref="Zeus"/>'s head cells, or null for any other cell. Eyes are black, and the head's grey when shut.</summary>
+    public static Brush? ZeusBrush(char cell, bool closedEyes) => cell switch
+    {
+        'j' => FurDark,
+        'h' => FurMid,
+        'k' => FurLight,
+        'g' => RingLight,
+        'G' => RingDark,
+        'w' => FurWhite,
+        'm' => FurHalf,
+        'E' => closedEyes ? FurMid : EyeBlack, // black eyes (with a glint, see Glint) that shut to the head's grey
+        _ => null,
+    };
+
+    private static readonly Dictionary<string[], string[]> ZeusCache = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// Zeus's version of a dog grid: the head's body cells become dark fur in a few tones, a small
+    /// white goatee and moustache around the nose is ringed by grey, and the eyes are white.
+    /// Everything below the head is unchanged (the body color).
+    /// </summary>
+    public static string[] Zeus(string[] grid)
+    {
+        lock (ZeusCache)
+        {
+            if (ZeusCache.TryGetValue(grid, out var done)) return done;
+            int eyeRow = Array.FindIndex(grid, l => l.Contains('e'));
+            int noseRow = Array.FindIndex(grid, l => l.Contains('n'));
+            var rows = grid.Select(l => l.ToCharArray()).ToArray();
+            if (eyeRow >= 0 && noseRow >= 0)
+            {
+                int lastEar = grid[eyeRow].LastIndexOf('x');
+                int nc = grid[noseRow].IndexOf('n');
+                bool Head(int r) => r >= 0 && r < grid.Length && (r <= noseRow || (r == noseRow + 1 && grid[r].Contains('x')));
+                // Only dark-fur cells get repainted (the head was filled with 'h' just above).
+                void Set(int r, int c, char to)
+                {
+                    if (Head(r) && c >= 0 && c <= lastEar && c < rows[r].Length && rows[r][c] == 'h') rows[r][c] = to;
+                }
+                for (int r = 0; r < rows.Length; r++)
+                {
+                    if (!Head(r)) continue;
+                    for (int c = 0; c < rows[r].Length && c <= lastEar; c++)
+                    {
+                        if (rows[r][c] == '#') rows[r][c] = 'h';
+                        else if (rows[r][c] == 'e') rows[r][c] = 'E';
+                    }
+                }
+                // The white blaze between the eyes, from the top of the head down to the eyes.
+                // Fading in at the top (halfway between the dark fur and the white), grey between the eyes.
+                Set(eyeRow - 2, nc, 'm');
+                Set(eyeRow - 1, nc, 'w');
+                Set(eyeRow, nc, 'g');
+                // The goatee and moustache: white around the nose and on the chin, ringed by grey.
+                char Ring(int r, int c) => (r * 2 + c) % 3 == 0 ? 'G' : 'g';
+                for (int c = nc - 1; c <= nc + 1; c++) Set(noseRow - 1, c, Ring(noseRow - 1, c));
+                foreach (int c in new[] { nc - 2, nc + 2 }) Set(noseRow, c, Ring(noseRow, c));
+                foreach (int c in new[] { nc - 3, nc + 3 }) Set(noseRow + 1, c, Ring(noseRow + 1, c));
+                foreach (int c in new[] { nc - 1, nc + 1 }) Set(noseRow, c, 'w');
+                for (int c = nc - 2; c <= nc + 2; c++) Set(noseRow + 1, c, 'w');
+            }
+            var result = rows.Select(r => new string(r)).ToArray();
+            ZeusCache[grid] = result;
+            return result;
+        }
+    }
+
     // Things the dog "types" in its thought bubble. Keep within CatView's MaxBubbleChars (14).
     public static readonly string[] Phrases =
     [

@@ -62,7 +62,7 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         if (Cfg.TrayIcon)
         {
             _tray = new TrayIcon(OpenSettings, OpenConfig, _config.Reload, DumpSensors, on => _modes.Preview = on, () => Application.Current.Shutdown());
-            _tray.SetDog(Cfg.Cat.Dog);
+            _tray.SetSkin(AppIcons.NameOf(Cfg.Cat));
         }
 
         var dispatcher = Application.Current.Dispatcher;
@@ -170,8 +170,8 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
         foreach (var c in _cats) c.ApplyConfig(Cfg.Cat, CatWindow.TintFor(Cfg));
         foreach (var k in _kittens) k.ApplyConfig(Cfg.Cat);
         _modes!.SetEnabled(Cfg.GameMode.Enabled && Cfg.WidgetWanted);
-        _tray?.SetDog(Cfg.Cat.Dog);
-        _settings?.SetDog(Cfg.Cat.Dog);
+        _tray?.SetSkin(AppIcons.NameOf(Cfg.Cat));
+        _settings?.SetSkin(Cfg.Cat.Dog, Cfg.Cat.Zeus);
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
@@ -300,10 +300,12 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
     /// <summary>The secret: typing a skin's name switches to it ("flash" the dog, "cat" back). Saved, so it stays.</summary>
     private void SetSkin(string skin)
     {
-        bool dog = skin == "flash";
-        if (dog == Cfg.Cat.Dog) return;
+        bool zeus = skin == "zeus";
+        bool dog = zeus || skin == "flash";
+        if (dog == Cfg.Cat.Dog && zeus == Cfg.Cat.Zeus) return;
         var next = _config.CloneCurrent();
         next.Cat.Dog = dog;
+        next.Cat.Zeus = zeus;
         _config.Save(next);
     }
 

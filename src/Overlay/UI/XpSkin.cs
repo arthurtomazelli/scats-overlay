@@ -109,19 +109,25 @@ internal static class XpSkin
     private static UIElement DogIcon()
     {
         const int rows = 7, first = 1, last = 11, cell = 2;
+        var sprite = CatStyle.Zeus ? DogSprites.Zeus(DogSprites.Sitting) : DogSprites.Sitting;
         int w = last - first + 1;
         var pixels = new byte[w * rows * 4];
         for (int y = 0; y < rows; y++)
             for (int x = 0; x < w; x++)
             {
-                char c = DogSprites.Sitting[y][x + first];
+                char c = sprite[y][x + first];
                 if (c == '.' || c == 'n') continue; // the gap under each ear stays (the neck); the nose is cut out
                 int i = (y * w + x) * 4;
                 // BGRA: eyes dark blue, ears tan, the rest white.
                 (pixels[i], pixels[i + 1], pixels[i + 2]) = c switch
                 {
                     'e' => ((byte)215, (byte)61, (byte)0),
-                    'x' => ((byte)151, (byte)187, (byte)205),
+                    'x' => CatStyle.Zeus ? ((byte)36, (byte)29, (byte)30) : ((byte)151, (byte)187, (byte)205), // Zeus's ears are dark
+                    // Zeus: dark head and eyes, the grey ring and white goatee (BGRA).
+                    'E' => ((byte)14, (byte)10, (byte)10),
+                    'h' => ((byte)64, (byte)56, (byte)58),
+                    'g' or 'm' => ((byte)178, (byte)174, (byte)176),
+                    'G' => ((byte)124, (byte)116, (byte)118),
                     _ => ((byte)255, (byte)255, (byte)255),
                 };
                 pixels[i + 3] = 255;

@@ -37,7 +37,7 @@ internal sealed class CatHitWindow : Window
     // seconds, and typing this turns it into the dog (and back). Only keys sent to this window are
     // seen, only while it holds the keyboard, and only the last few letters are kept in memory.
     // Each secret word picks its skin (typing "cat" goes back to the cat). Add a word here to add a skin.
-    public static readonly string[] Skins = ["cat", "flash"];
+    public static readonly string[] Skins = ["cat", "flash", "zeus"];
     private static readonly int LongestSkin = Skins.Max(s => s.Length);
     private static readonly TimeSpan ListenFor = TimeSpan.FromSeconds(6);
 

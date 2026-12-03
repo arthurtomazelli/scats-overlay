@@ -9,12 +9,11 @@ namespace Overlay.UI;
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly Icon _cat, _dog;
+    private readonly Dictionary<string, Icon> _icons = new();
 
     public TrayIcon(Action openSettings, Action openConfig, Action reload, Action dumpSensors, Action<bool> previewGameOverlay, Action exit)
     {
-        _cat = AppIcons.Load(false, SystemInformation.SmallIconSize);
-        _dog = AppIcons.Load(true, SystemInformation.SmallIconSize);
+        foreach (var name in new[] { "cat", "dog", "zeus" }) _icons[name] = AppIcons.Load(name, SystemInformation.SmallIconSize);
         var preview = new ToolStripMenuItem("Preview game overlay") { CheckOnClick = true };
         preview.CheckedChanged += (_, _) => previewGameOverlay(preview.Checked);
 
@@ -29,12 +28,12 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
 
-        _icon = new NotifyIcon { Icon = _cat, Text = "Hardware widget", ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = _icons["cat"], Text = "Hardware widget", ContextMenuStrip = menu, Visible = true };
         _icon.DoubleClick += (_, _) => openSettings();
     }
 
-    /// <summary>The cat's icon, or the dog's while flash mode is on.</summary>
-    public void SetDog(bool dog) => _icon.Icon = dog ? _dog : _cat;
+    /// <summary>The icon of the skin in use (see <see cref="AppIcons.NameOf"/>).</summary>
+    public void SetSkin(string name) => _icon.Icon = _icons[name];
 
     public void ShowMessage(string text) => _icon.ShowBalloonTip(3000, "Hardware widget", text, ToolTipIcon.None);
 
@@ -42,7 +41,6 @@ public sealed class TrayIcon : IDisposable
     {
         _icon.Visible = false;
         _icon.Dispose();
-        _cat.Dispose();
-        _dog.Dispose();
+        foreach (var icon in _icons.Values) icon.Dispose();
     }
 }
