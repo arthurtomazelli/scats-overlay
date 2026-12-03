@@ -89,6 +89,8 @@ public sealed class KittenWindow : CatPopupWindow
         _cfg = cfg;
         _tint = Mom.CurrentColor;
         var look = new CatConfig { Scale = cfg.Kitten.Scale, Thoughts = false, Moods = false, BubbleFont = cfg.BubbleFont };
+        _cat.Dog = cfg.Dog; // the kitten wears the same skin as the big cat (a puppy, or a little Zeus)
+        _cat.Zeus = cfg.Zeus;
         _cat.Configure(look, VisualTreeHelper.GetDpi(this).PixelsPerDip, _tint);
         // Room around the view so it can tilt (lean) without being cut off, like the big cat.
         double room = LeanRoomBlocks * _cat.BlockSize;
