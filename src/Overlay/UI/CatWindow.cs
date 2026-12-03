@@ -422,6 +422,9 @@ public sealed class CatWindow : CatPopupWindow
             Y = r.Bottom - (int)(_cat.CatHeight * scale * 0.4),
         };
         if (_parked) p.Y = HomeSeat.Floor - (int)(PeekingHeight * scale * 0.4);
+        // Peeking over a card: sample just under its top edge (the card), whatever the pose's height
+        // (the dog's head is a row taller, which put the fixed offset above the edge, over the desktop).
+        if (IsPeeking) p.Y = (int)(_edge + 4 * scale);
         var under = Native.WindowFromPoint(p);
         if (under == IntPtr.Zero) return true;
         var root = Native.GetAncestor(under, Native.GA_ROOT);

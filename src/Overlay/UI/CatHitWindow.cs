@@ -36,7 +36,9 @@ internal sealed class CatHitWindow : Window
     // A secret: right after the cat is tucked down (right click) it holds the keyboard for a few
     // seconds, and typing this turns it into the dog (and back). Only keys sent to this window are
     // seen, only while it holds the keyboard, and only the last few letters are kept in memory.
-    private const string Secret = "flash";
+    // Each secret word picks its skin (typing "cat" goes back to the cat). Add a word here to add a skin.
+    public static readonly string[] Skins = ["cat", "flash"];
+    private static readonly int LongestSkin = Skins.Max(s => s.Length);
     private static readonly TimeSpan ListenFor = TimeSpan.FromSeconds(6);
 
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(200) };
@@ -47,7 +49,7 @@ internal sealed class CatHitWindow : Window
     private bool _listening;
 
     public CatHitWindow(CatWindow cat, Action<CatWindow> clicked, Action<CatWindow> rightClicked,
-        Action<CatWindow, string[]> dropped, Action<CatWindow> secret)
+        Action<CatWindow, string[]> dropped, Action<CatWindow, string> secret)
     {
         Cat = cat;
         WindowStyle = WindowStyle.None;
@@ -119,7 +121,7 @@ internal sealed class CatHitWindow : Window
         if (restoreFocus && _previous != IntPtr.Zero && GetForegroundWindow() == _hwnd) SetForegroundWindow(_previous);
     }
 
-    private void OnKey(KeyEventArgs e, Action<CatWindow> secret)
+    private void OnKey(KeyEventArgs e, Action<CatWindow, string> secret)
     {
         if (!_listening) return;
         e.Handled = true;
@@ -135,12 +137,14 @@ internal sealed class CatHitWindow : Window
             return;
         }
         _typed.Append((char)('a' + (key - Key.A)));
-        if (_typed.Length > Secret.Length) _typed.Remove(0, _typed.Length - Secret.Length);
+        if (_typed.Length > LongestSkin) _typed.Remove(0, _typed.Length - LongestSkin);
         _listen.Stop(); // every key buys a few more seconds
         _listen.Start();
-        if (_typed.ToString() != Secret) return;
+        var typed = _typed.ToString();
+        var skin = Skins.FirstOrDefault(s => typed.EndsWith(s, StringComparison.Ordinal));
+        if (skin is null) return;
         EndListening(restoreFocus: true);
-        secret(Cat);
+        secret(Cat, skin);
     }
 
     private void Follow()

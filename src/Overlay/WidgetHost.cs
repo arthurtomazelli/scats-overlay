@@ -290,18 +290,20 @@ internal sealed class WidgetHost : IWidgetSurface, IDisposable
             {
                 _catMenu.Hide();
                 cat.ToggleParked();
-            }, _catMenu.DropOn, _ => ToggleDog());
+            }, _catMenu.DropOn, (_, skin) => SetSkin(skin));
             spot.Show();
             _catSpots.Add(spot);
         }
         SyncReceiver(want);
     }
 
-    /// <summary>The secret: the cat becomes a dog, or the dog a cat. Saved, so it stays that way.</summary>
-    private void ToggleDog()
+    /// <summary>The secret: typing a skin's name switches to it ("flash" the dog, "cat" back). Saved, so it stays.</summary>
+    private void SetSkin(string skin)
     {
+        bool dog = skin == "flash";
+        if (dog == Cfg.Cat.Dog) return;
         var next = _config.CloneCurrent();
-        next.Cat.Dog = !next.Cat.Dog;
+        next.Cat.Dog = dog;
         _config.Save(next);
     }
 
