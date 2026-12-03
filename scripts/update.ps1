@@ -19,9 +19,15 @@ function Start-Widget {
 }
 
 try {
+    # Kept next to the build, so a failed update from the button can be read afterwards.
+    Start-Transcript -Path (Join-Path $output 'update.log') -Force | Out-Null
+
     if (Test-Path $closing) {
         Remove-Item $closing
-        Get-Process Overlay -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+        # Poll instead of Wait-Process: this script is not elevated and the widget is, and Wait-Process
+        # can't open it, so it returned at once and the script then raced the widget's shutdown.
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Process Overlay -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
     }
 
     Write-Host 'Getting the latest version...'

@@ -783,6 +783,13 @@ public sealed class CatView : FrameworkElement
                 {
                     dc.DrawRectangle(fur, null, new Rect(CellX(c), CellY(r), CellSize, CellSize));
                     if (cell == 'E' && !squint) DrawGlint(dc, CellX(c), CellY(r), CellSize);
+                    else if (cell == 'E')
+                    {
+                        // Shut to the head's grey, but for a black slit of the eye: thin mid-blink, thinner still asleep.
+                        double slit = Snap(Math.Max(1, CellSize * (_asleep || squished ? 0.15 : 0.3)));
+                        dc.DrawRectangle(DogSprites.ZeusBrush('E', false), null,
+                            new Rect(CellX(c), CellY(r) + (CellSize - slit) / 2, CellSize, slit));
+                    }
                 }
                 else if (cell == 'e' && squint)
                 {
